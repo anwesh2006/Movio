@@ -10,6 +10,7 @@ import android.os.Build;
 import android.view.WindowInsets;
 import android.webkit.*;
 import android.widget.Toast;
+import android.widget.FrameLayout;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
@@ -47,17 +48,23 @@ public final class MainActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         getWindow().setStatusBarColor(0xff141414); getWindow().setNavigationBarColor(0xff141414);
+        // Inset the *host*, not WebView itself. WebView's virtual accessibility
+        // nodes and fixed web navigation must share the same real content rectangle.
+        if (Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
+        FrameLayout shell = new FrameLayout(this);
+        shell.setBackgroundColor(0xff141414);
         view = new WebView(this);
         view.setBackgroundColor(0xff141414);
-        setContentView(view);
-        if (Build.VERSION.SDK_INT >= 35) {
-            view.setOnApplyWindowInsetsListener((v, insets) -> {
+        shell.addView(view, new FrameLayout.LayoutParams(-1, -1));
+        if (Build.VERSION.SDK_INT >= 30) {
+            shell.setOnApplyWindowInsetsListener((v, insets) -> {
                 Insets edges = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
                 v.setPadding(edges.left, edges.top, edges.right, edges.bottom);
                 return WindowInsets.CONSUMED;
             });
-            view.requestApplyInsets();
         }
+        setContentView(shell);
+        shell.requestApplyInsets();
         WebSettings s = view.getSettings();
         s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true);
         s.setAllowFileAccess(false); s.setAllowContentAccess(false);

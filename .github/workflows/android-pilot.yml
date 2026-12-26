@@ -60,7 +60,24 @@ jobs:
           done
           test "$(timeout 5 adb shell getprop sys.boot_completed | tr -d '\r')" = 1
           adb shell input keyevent 82
-          adb shell wm size 1080x2340
-          adb shell wm density 380
-          adb install android/build/Movio-0.1.0-test.1.apk
-          python3 android/tests/device_smoke.py
+          adb shell wm size
+          adb shell wm density
+          adb install android/build/Movio-0.1.0-test.2.apk
+          if ! python3 android/tests/device_smoke.py; then
+            adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | tail -3 || true
+            adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' | tail -4 || true
+            adb shell uiautomator dump /sdcard/movio-smoke.xml || true
+            adb pull /sdcard/movio-smoke.xml "$RUNNER_TEMP/movio-smoke.xml" || true
+            adb exec-out screencap -p > "$RUNNER_TEMP/movio-smoke.png" || true
+            exit 1
+          fi
+      - name: Keep synthetic emulator diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: movio-android-test-diagnostics
+          path: |
+            ${{ runner.temp }}/movio-smoke.xml
+            ${{ runner.temp }}/movio-smoke.png
+          retention-days: 3
+          if-no-files-found: ignore
