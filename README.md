@@ -119,3 +119,5 @@ sensitive server-side environment variables, never source files. Verify the
 signed-out protections on every new deployment, including direct API paths,
 then test real artwork from your signed-in personal account. The in-memory
 limits/cache are per function process/instance, not a cross-instance quota.
+
+TMDB approved compact SVG is stored unmodified in `public/tmdb-attribution.svg`, from the provider's official [Logos & Attribution](https://www.themoviedb.org/about/logos-attribution) page; used in About/Credits only when metadata is enabled.

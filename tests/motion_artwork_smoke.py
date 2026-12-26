@@ -62,6 +62,12 @@ try:
   page.get_by_role("navigation").get_by_role("button",name="My Movies").click()
   page.get_by_role("button",name="Watchlist (1)").click();expect(page.locator(".film-row img")).to_be_visible()
   page.get_by_role("navigation").get_by_role("button",name="Profile").click();expect(page.locator(".favorite-card img")).to_be_visible()
+  logo=page.locator(".tmdb-attribution-mark");expect(logo).to_be_visible()
+  assert logo.evaluate("e=>e.complete&&e.naturalWidth>0")
+  assert page.get_by_text("This product uses the TMDB API but is not endorsed or certified by TMDB.",exact=False).count()==1
+  colors=Image.open(io.BytesIO(logo.screenshot())).convert("RGB")
+  assert any(max(rgb)-min(rgb)>25 for rgb in colors.getdata()), "Approved mark was not rendered"
+
   page.get_by_role("navigation").get_by_role("button",name="Search").click();expect(page.locator(".film-row").first.locator("img")).to_be_visible()
   assert len(calls)<20,len(calls) # visible rows, not all 45
   assert all("region=" not in x and "/api/artwork?id=" in x for x in calls)

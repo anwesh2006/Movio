@@ -39,7 +39,7 @@ var staticTypes = map[string]string{
 	"/motion.mjs": "application/javascript; charset=utf-8", "/catalog.mjs": "application/javascript; charset=utf-8",
 	"/engine.mjs": "application/javascript; charset=utf-8", "/importer.mjs": "application/javascript; charset=utf-8",
 	"/style.css": "text/css; charset=utf-8", "/icon.svg": "image/svg+xml",
-	"/manifest.webmanifest": "application/manifest+json", "/sw.js": "application/javascript; charset=utf-8",
+	"/tmdb-attribution.svg": "image/svg+xml", "/manifest.webmanifest": "application/manifest+json", "/sw.js": "application/javascript; charset=utf-8",
 }
 
 type film struct {
@@ -485,6 +485,10 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", mime)
+	// The approved standalone SVG includes its own CSS. Never relax the app's CSP.
+	if path == "/tmdb-attribution.svg" {
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; sandbox")
+	}
 	w.Header().Set("Cache-Control", "no-cache")
 	http.ServeContent(w, r, path, time.Time{}, bytes.NewReader(content))
 }

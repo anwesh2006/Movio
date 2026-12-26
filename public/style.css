@@ -141,3 +141,6 @@ main{padding:14px 16px 10px}
 .hero .art-caption{z-index:3;background:transparent;text-shadow:0 1px 3px #000}
 .hero:not(:has([data-art-state="loaded"])) .art-caption{text-shadow:none;color:#a1a1a1}
 .hero .play-trailer,.hero iframe{z-index:4}
+
+/* Official provider mark in Credits only; not an application accent. */
+.tmdb-attribution-mark{width:92px;height:auto;margin:3px 0 8px}
