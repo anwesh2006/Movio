@@ -167,7 +167,7 @@ function act(action,id){
  case 'import':importSummary=null;importPreview=null;importEntries=null;importFileName='';importError='';selectedImportFile=null;includeNotes=false;goto('import');return;
  case 'confirm-import':{if(!importPreview)return;const overwrite=!!$('#overwrite')?.checked;if(overwrite&&!confirm('Replace conflicting local ratings or notes?'))return;const next=structuredClone(state);const summary=commitImport(importPreview,next,films,{overwrite});try{localStorage.setItem(KEY,JSON.stringify(next));storageOK=true;state=next;importSummary=summary;}catch{importError='Browser storage is full or unavailable. No imported records were saved; try a smaller export.';render();return;}importPreview=null;importEntries=null;selectedImportFile=null;importFileName='';render();showToast(importSummary.imported+' records imported.');return;}
  case 'undo-import':if(confirm('Undo this import? Any later edits will be kept.')){let out=undoBatch(state,id);save();render();showToast(out.restored+' restored; '+out.preserved+' later edits kept.');}return;
- case 'export':{const blob=new Blob([JSON.stringify(state,null,2)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='movio-local-data.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);return;}
+ case 'export':{const json=JSON.stringify(state,null,2);if(!document.dispatchEvent(new CustomEvent('movio:export',{cancelable:true,detail:json})))return;const blob=new Blob([json],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='movio-local-data.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);return;}
  case 'delete-data':if(confirm('Delete all Movio ratings, preferences, imports and diary notes on this device? This cannot be undone.')){state=initialState();resetSession();save();importEntries=null;selectedImportFile=null;importPreview=null;render();showToast('Local data deleted.');}return;
  }
 }
@@ -193,4 +193,4 @@ document.addEventListener('submit',async e=>{
 });
 render();
 fetch('./api/config',{cache:'no-store'}).then(r=>r.ok?r.json():{}).then(d=>{config=d.tmdb===true;if(page==='profile'||page==='details')render();}).catch(()=>{});
-if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
+if(!document.documentElement.hasAttribute('data-apk')&&'serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});

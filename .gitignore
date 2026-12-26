@@ -6,3 +6,11 @@ dist/
 __pycache__/
 *.zip
 /screenshots/
+
+# Android test outputs and all local signing material
+/android/build/
+*.apk
+*.aab
+*.keystore
+*.jks
+*.idsig
