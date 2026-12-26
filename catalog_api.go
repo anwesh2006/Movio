@@ -398,6 +398,13 @@ func (a *app) movie(ctx context.Context, peer, id, region string) (movieRecord, 
 			return zero, errUnverified
 		}
 		out := movieRecord{Region: region, CheckedAt: time.Now().UTC(), Poster: checkedImage(d.Poster, "w342"), Backdrop: checkedImage(d.Backdrop, "w780"), Offers: []offer{}, Cast: []castRecord{}, Score: realScore(d.VoteAverage, d.VoteCount)}
+		// Only a fully verified, explicitly non-adult official response may
+		// establish the community identity. Seed aliases and dynamic results
+		// consequently share one canonical TMDB film ID.
+		if d.ID == n && d.ID > 0 && d.ID <= 2147483647 && d.Adult != nil && !*d.Adult && boundedText(d.Title, 250) != "" {
+			out.TMDBID = d.ID
+			out.ExternalRatings = movieRatingLinks(d)
+		}
 		if dynamic {
 			f := enrich(d.summary())
 			if d.Runtime > 0 && d.Runtime <= 1000 {
@@ -577,5 +584,8 @@ func (a *app) serveMovieAPI(w http.ResponseWriter, r *http.Request, peer string)
 		problem(w, failureStatus(e), "Could not verify metadata provider.")
 		return
 	}
+	// Sign on response, not at metadata-cache creation, so cached details
+	// never replay an expired proof. No configured key means proof omitted.
+	out.CommunityProof = communityFilmProof(out.TMDBID, time.Now())
 	jsonResponse(w, 200, out)
 }

@@ -22,22 +22,25 @@ try:
   page.on('pageerror',lambda e:errors.append(str(e)))
   page.on('request',lambda req:requests.append(req.url))
   page.on('dialog',lambda d:d.accept())
-  def nav(name): page.get_by_role('navigation').get_by_role('button',name=name,exact=True).click()
+  def nav(name):
+   if name=='Search':
+    page.get_by_role('navigation').get_by_role('button',name='Home',exact=True).click();page.get_by_role('button',name='Search movies').click()
+   else:page.get_by_role('navigation').get_by_role('button',name=name,exact=True).click()
   def no_overflow(): assert page.evaluate('document.documentElement.scrollWidth<=window.innerWidth+1'), 'Horizontal overflow'
   def snapshot(name):
    if os.environ.get('MOVIO_SCREENSHOTS'):
     Path('screenshots').mkdir(exist_ok=True)
     page.screenshot(path='screenshots/'+name+'.png',full_page=True)
   page.goto(url);expect(page.get_by_role('heading',name='Movio.')).to_be_visible();no_overflow()
-  page.get_by_role('button',name='Edit filters').click();page.locator('#mood').fill('atmospheric slow-burn sci-fi under two hours')
+  nav('Discover');page.get_by_role('button',name='Edit filters').click();page.locator('#mood').fill('atmospheric slow-burn sci-fi under two hours')
   page.get_by_role('button',name='Find movies').click()
-  first=page.locator('.title-button h2').inner_text();assert first in ['Arrival','Ex Machina','Coherence','Moon']
-  expect(page.locator('.reason')).to_contain_text('mood')
+  first=page.locator('[data-action=interested]').get_attribute('data-id');assert first in ['arrival-2016','ex-machina-2014','coherence-2013','moon-2009']
+  assert page.locator('#swipe-card .title-button').count()==0
   snapshot('01-discover')
-  page.get_by_role('button',name='Pass',exact=True).click();expect(page.locator('.title-button h2')).not_to_have_text(first)
-  page.get_by_role('button',name='Undo last choice').click();expect(page.locator('.title-button h2')).to_have_text(first)
-  page.get_by_role('button',name='Interested').click();expect(page.get_by_role('heading',name='Movie Details')).to_be_visible()
-  expect(page.get_by_text('Live availability unavailable',exact=False)).to_be_visible()
+  page.get_by_role('button',name='Pass',exact=True).click();expect(page.locator('[data-action=interested]')).not_to_have_attribute('data-id',first)
+  page.get_by_role('button',name='Undo last choice').click();expect(page.locator('[data-action=interested]')).to_have_attribute('data-id',first)
+  page.get_by_role('button',name='Reveal film details').click();expect(page.get_by_role('heading',name='Movie Details')).to_be_visible()
+  expect(page.get_by_text('Live availability unavailable',exact=False)).to_be_visible();expect(page.locator('.reason-box')).to_contain_text('mood')
   expect(page.get_by_role('button',name='Save to Watchlist')).to_be_visible();no_overflow();snapshot('02-details')
   page.get_by_role('button',name='Save to Watchlist').click()
   page.get_by_role('slider',name='Your rating').fill('4.5')
@@ -75,13 +78,13 @@ try:
   nav('Profile');page.get_by_role('button',name='Undo batch').click();expect(page.get_by_text('Undo completed',exact=False)).to_be_visible()
   nav('My Movies');expect(page.locator('.film-row')).to_have_count(1)
   nav('Discover');page.get_by_role('button',name='Edit filters').click();page.locator('#mood').fill('Hindi thriller under two hours no horror');page.get_by_role('button',name='Find movies').click()
-  assert page.locator('.title-button h2').inner_text() in ['A Wednesday!','Badla']
+  assert page.locator('[data-action=interested]').get_attribute('data-id') in ['a-wednesday-2008','badla-2019']
   page.get_by_role('button',name='Edit filters').click();expect(page.locator('#filter-form')).to_be_visible()
   page.locator('[name=max]').fill('30');page.get_by_role('button',name='Apply filters').click();expect(page.get_by_text('No matches right now')).to_be_visible()
   page.get_by_role('button',name='Clear tonight’s filters').click()
   page.get_by_role('button',name='Edit filters').click();page.locator('#mood').fill('Netflix only');page.get_by_role('button',name='Find movies').click();expect(page.get_by_text('No matches right now')).to_be_visible()
   page.get_by_role('button',name='Review filters').click();expect(page.get_by_role('button',name='Apply supported filters only')).to_be_visible()
-  page.get_by_role('button',name='Apply supported filters only').click();expect(page.locator('.title-button h2')).to_be_visible()
+  page.get_by_role('button',name='Apply supported filters only').click();expect(page.locator('#swipe-card')).to_be_visible()
   assert not errors,errors
   assert not [r for r in requests if not r.startswith(url)],requests
   # Offline shell and independent context.
@@ -89,7 +92,7 @@ try:
   ctx.set_offline(True);page.reload();expect(page.get_by_role('heading',name='Movio.')).to_be_visible();ctx.set_offline(False)
   nav('Profile');page.get_by_role('button',name='Delete all local data').click();expect(page.get_by_text('Guest viewer',exact=True)).to_be_visible()
   ctx.close()
-  desktop=browser.new_page(viewport={'width':1280,'height':900});desktop.goto(url);assert desktop.evaluate('document.documentElement.scrollWidth<=window.innerWidth');expect(desktop.locator('.title-button h2')).to_be_visible();desktop.close()
+  desktop=browser.new_page(viewport={'width':1280,'height':900});desktop.goto(url);assert desktop.evaluate('document.documentElement.scrollWidth<=window.innerWidth');expect(desktop.locator('.home-poster[data-current=true]')).to_be_visible();desktop.close()
   browser.close()
   print('PASS: Chromium mobile workflow, five views, strict constraints, pass/undo, diary, reload, search, real ZIP match/confirm/undo, profile, offline shell, delete, privacy request check, desktop layout.')
 finally:

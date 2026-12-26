@@ -1,0 +1,117 @@
+import {PGlite} from '../tools/auth-client/node_modules/@electric-sql/pglite/dist/index.js';
+import {pgcrypto} from '../tools/auth-client/node_modules/@electric-sql/pglite/dist/contrib/pgcrypto.js';
+import crypto from 'node:crypto';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+const db=new PGlite({extensions:{pgcrypto}});
+const A='10000000-0000-4000-8000-000000000001',B='20000000-0000-4000-8000-000000000002',C='30000000-0000-4000-8000-000000000003';
+const key=Buffer.alloc(32,0xab); // inert fixture key, never valid outside test
+const proof=(id,expires=Math.floor(Date.now()/1000)+1800)=>'v1.'+expires+'.'+crypto.createHmac('sha256',key).update('movio-community-film:v1:'+id+':'+expires).digest('hex');
+const rows=async(s,p)=> (await db.query(s,p)).rows;
+const val=async(s,p)=>Object.values((await rows(s,p))[0])[0];
+const set=async(role,uid,claimRole=role)=>{await db.exec('reset role;set role '+role);await db.query("select set_config('request.jwt.claim.sub',$1,false),set_config('request.jwt.claim.role',$2,false)",[uid,claimRole]);};
+const files=['20261226_movio_library.sql','20261227_movio_normalized.sql','20261228_movio_community.sql'];
+const readSql=f=>readFile(new URL('../supabase/migrations/'+f,import.meta.url),'utf8');
+const rpc=(n,args=[])=>val('select public.movio_community_'+n+'('+args.map((_,i)=>'$'+(i+1)).join(',')+')',args);
+const profile=(a,b=null)=>rpc('profile',[a,b]);
+const comment=(movie,p,b,sp=false,parent=null)=>rpc('comment_add',[movie,p,b,sp,parent]);
+const summary=async(movie)=> {const x=(await rows('select * from public.movio_community_summary($1)',[movie]))[0];return {...x,average_rating:x.average_rating===null?null:Number(x.average_rating),own_rating:x.own_rating===null?null:Number(x.own_rating)};};
+const feed=(movie,parent=null,before=null,limit=20)=>rows('select * from public.movio_community_comments($1,$2,$3,$4)',[movie,parent,before,limit]);
+const rate=(movie,p,v)=>rpc('rate',[movie,p,v]);
+const privateTables=['community_film_secret','community_films','community_members','community_comments','community_ratings','community_likes','community_reports','community_limits'];
+try{
+ await db.exec(`create role anon;create role authenticated;create role service_role;
+ create schema auth;create table auth.users(id uuid primary key);
+ create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
+ create function auth.role() returns text language sql stable as $$select nullif(current_setting('request.jwt.claim.role',true),'')$$;
+ create function auth.jwt() returns jsonb language sql stable as $$select coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb$$;
+ grant usage on schema auth to authenticated,anon;`);
+ await db.query('insert into auth.users values($1),($2),($3)',[A,B,C]);
+ for(const f of files.slice(0,2))await db.exec(await readSql(f));
+ const privateDoc={version:1,profile:{name:'Private Profile Name',region:'IN',genres:[],traits:[],languages:[],avoid:[],favorites:[]},library:{'tmdb-451':{watched:true,watchlist:true,hidden:false,rating:5,watchDates:['2026-12-26'],review:'Private diary must not appear',revision:1,updatedAt:'2026-12-26T12:34:56Z'}},imports:[]};
+ await set('authenticated',A);assert.equal(await val('select public.movio_save_library(0,$1::jsonb)',[JSON.stringify(privateDoc)]),1);
+ await db.exec('reset role');const original=await rows('select * from public.movio_libraries');
+ await db.exec(await readSql(files[2]));assert.deepEqual(await rows('select * from public.movio_libraries'),original);
+ assert.equal(await val("select count(*) from movio_private.community_film_secret"),0);
+ await set('authenticated',A);
+ assert.deepEqual(await rows('select * from public.movio_community_me()'),[]);
+ assert.deepEqual(await summary(451),{comment_count:0,rating_count:0,average_rating:null,own_rating:null});
+ assert.deepEqual(await feed(451),[]);await assert.rejects(()=>comment(451,proof(451),'try before opt-in'));await assert.rejects(()=>rate(451,proof(451),5));
+ await assert.rejects(()=>profile('person@example.invalid'),/Invalid public display alias/);
+ await assert.rejects(()=>profile('x','https://bad.example'));
+ assert.equal(await profile('Film Fan','moon'),true);
+ assert.deepEqual(await rows('select * from public.movio_community_me()'),[{alias:'Film Fan',avatar:'moon',opted_in:true}]);
+ await assert.rejects(()=>comment(451,proof(451),'no configured key'),/verification unavailable/);
+ await db.exec('reset role');await db.query('insert into movio_private.community_film_secret values(true,$1)',[key]);
+ await set('authenticated',A);
+ for(const [id,p] of [[451,null],[451,'x'],[451,proof(452)],[451,proof(451,Math.floor(Date.now()/1000)-1)],[451,proof(451,Math.floor(Date.now()/1000)+7200)],[451,proof(451).replace(/.$/,x=>x==='0'?'1':'0')]]){
+  await assert.rejects(()=>comment(id,p,'bad proof'));
+ }
+ assert.deepEqual(await feed(451),[]);
+ await assert.rejects(()=>rate(451,proof(451),4.25));await assert.rejects(()=>comment(451,proof(451),' '.repeat(10)));await assert.rejects(()=>comment(451,proof(451),'x'.repeat(1001)));
+ const top=await comment(451,proof(451),'Fictional review',true);assert.ok(Number.isInteger(top));
+ assert.equal(await rate(451,null,4.5),true);assert.equal(await rate(451,null,4),true);
+ assert.deepEqual(await summary(451),{comment_count:1,rating_count:1,average_rating:4,own_rating:4});
+ const mine=(await feed(451))[0];assert.equal(mine.alias,'Film Fan');assert.equal(mine.mine,true);assert.equal(mine.body,'Fictional review');assert.equal(mine.spoiler,true);
+ assert.ok(!JSON.stringify(mine).includes(A));assert.ok(!JSON.stringify(mine).includes('Private Profile Name'));assert.ok(!JSON.stringify(mine).includes('Private diary'));
+ assert.equal(await rpc('comment_edit',[top,'Edited fiction',false]),true);assert.equal((await feed(451))[0].body,'Edited fiction');
+ console.log('PASS community opt-in, disabled-without-secret, signed canonical identity/tamper/expiry, separate rating, sanitized alias and bounded inputs');
+ await set('authenticated',B);
+ await assert.rejects(()=>profile('film fan'),/alias already in use/);
+ assert.equal(await profile('',null),true);
+ assert.equal(await rpc('comment_edit',[top,'impersonation',true]),false);
+ assert.equal(await rpc('comment_delete',[top]),false);
+ assert.equal(await rpc('like',[top,true]),true);assert.equal(await rpc('like',[top,true]),true);
+ assert.equal(await rate(451,null,3),true);
+ const reply=await comment(451,null,'Other viewer reply',false,top);
+ await assert.rejects(()=>comment(451,null,'deep reply',false,reply),/Reply target/);
+ await assert.rejects(()=>comment(452,proof(452),'wrong film',false,top),/Reply target/);
+ await assert.rejects(()=>rpc('report',[top,'x'.repeat(201)]));
+ assert.equal(await rpc('report',[top,'spoiler']),true);assert.equal(await rpc('report',[top,'duplicate report']),true);
+ assert.equal(await rpc('report',[reply,'self']),false);
+ let f=(await feed(451))[0];assert.equal(f.like_count,1);assert.equal(f.liked,true);assert.equal(f.reply_count,1);assert.equal(f.reported,true);assert.equal(f.mine,false);
+ assert.equal((await feed(451,top))[0].alias,'Anonymous viewer');
+ assert.deepEqual(await summary(451),{comment_count:2,rating_count:2,average_rating:3.5,own_rating:3});
+ await set('authenticated',A);f=(await feed(451))[0];assert.equal(f.reported,false);assert.equal(f.liked,false);assert.equal(f.like_count,1);assert.equal(f.mine,true);
+ assert.equal(await val('select count(*) from public.movio_ratings'),1);assert.equal(Number(await val('select rating from public.movio_ratings')),5);
+ for(const t of privateTables)await assert.rejects(()=>db.exec('select * from movio_private.'+t));
+ await assert.rejects(()=>db.query('select movio_private.community_verify_film($1,$2)',[452,proof(452)]));
+ await assert.rejects(()=>db.query('select movio_private.community_limit($1,$2,$3,$4)',[A,'x','1 hour',10]));
+ await assert.rejects(()=>feed(451,null,null,51));assert.deepEqual(await feed(452,top),[]);
+ console.log('PASS two-user isolation, no raw private data/reports or helper access, one-depth same-film replies, idempotent reactions/reports and aggregate counts');
+ // Opt-out removes social visibility/ratings/likes, not other users' replies.
+ assert.equal(await rpc('opt_out'),true);assert.deepEqual(await summary(451),{comment_count:1,rating_count:1,average_rating:3,own_rating:null});
+ await set('authenticated',B);f=(await feed(451))[0];assert.equal(f.deleted,true);assert.equal(f.body,null);assert.equal(f.alias,null);assert.equal(f.reply_count,1);assert.equal(f.liked,false);
+ assert.equal((await feed(451,top))[0].body,'Other viewer reply');
+ await assert.rejects(()=>comment(451,null,'reply to tombstone',false,top));
+ await set('authenticated',A);assert.equal(await profile('Film Fan','moon'),true);assert.equal((await feed(451))[0].body,'Edited fiction');
+ assert.equal(await rpc('comment_delete',[top]),true);assert.equal(await rpc('comment_delete',[top]),false);
+ assert.equal((await feed(451))[0].body,null);assert.equal((await feed(451,top))[0].id,reply);
+ // Moderated subtree excluded; admin update only; no client moderator.
+ await db.exec('reset role');assert.equal(await val('select count(*) from movio_private.community_reports'),1);
+ await db.query("update movio_private.community_comments set moderation_state='hidden',moderated_at=now() where id=$1",[top]);
+ await set('authenticated',B);assert.deepEqual(await feed(451),[]);assert.deepEqual(await feed(451,top),[]);
+ assert.equal((await summary(451)).comment_count,0);assert.equal(await rpc('like',[reply,true]),false);
+ // Deleting A cannot cascade another participant's surviving replies.
+ await db.exec('reset role');await db.query("update movio_private.community_comments set moderation_state='visible' where id=$1",[top]);
+ await db.query('delete from auth.users where id=$1',[A]);
+ assert.equal(await val('select count(*) from movio_private.community_comments where id=$1',[reply]),1);
+ assert.equal(await val('select count(*) from public.movio_libraries'),0);
+ await set('authenticated',B);f=(await feed(451))[0];assert.equal(f.deleted,true);assert.equal((await feed(451,top))[0].body,'Other viewer reply');
+ assert.equal(await rate(451,null,null),true);assert.equal((await summary(451)).rating_count,0);
+ console.log('PASS opt-out/tombstones, owner delete, moderator hidden subtree, account removal preserving other participant replies');
+ // Isolated account's successful writes capped; failed writes rolled back.
+ await set('authenticated',C);await profile('Third Viewer','cat');
+ const ids=[];for(let i=0;i<6;i++)ids.push(await comment(451,null,'Batch '+i));
+ await assert.rejects(()=>comment(451,null,'seventh'),/Too many community requests/);
+ const first=await feed(451,null,null,3);assert.deepEqual(first.map(v=>v.id),ids.slice(-3).reverse());
+ const second=await feed(451,null,first.at(-1).id,3);assert.deepEqual(second.map(v=>v.id),ids.slice(0,3).reverse());
+ // Client cannot set moderator state or impersonate a user through direct DML.
+ for(const t of privateTables)await assert.rejects(()=>db.exec('delete from movio_private.'+t));
+ await set('anon',B);await assert.rejects(()=>feed(451));await assert.rejects(()=>summary(451));await assert.rejects(()=>profile('Bad'));await assert.rejects(()=>rate(451,null,5));
+ await set('service_role',B);await assert.rejects(()=>feed(451));await assert.rejects(()=>comment(451,null,'No role'));
+ await set('authenticated','');await assert.rejects(()=>summary(451));
+ await set('authenticated',B,'anon');await assert.rejects(()=>summary(451));
+ await set('authenticated',B);await db.query("select set_config('request.jwt.claims',$1,false)",[JSON.stringify({is_anonymous:true})]);await assert.rejects(()=>summary(451));
+ console.log('PASS bounded writes/pagination, role denial and raw relation DML prevention');
+}finally{await db.close();}

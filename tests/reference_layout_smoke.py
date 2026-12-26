@@ -35,14 +35,14 @@ try:
    page.route("**/api/artwork?*",lambda r:r.fulfill(json={"poster":"https://image.tmdb.org/t/p/w342/fixture.png","backdrop":"https://image.tmdb.org/t/p/w780/fixture.png","score":{"value":7.9,"count":123}}))
    page.route("**/api/movie?*",lambda r:r.fulfill(json={"region":"IN","checkedAt":"2099-01-01T00:00:00Z","poster":"https://image.tmdb.org/t/p/w342/fixture.png","backdrop":"https://image.tmdb.org/t/p/w780/fixture.png","score":{"value":8.1,"count":500},"trailer":"abcdefghijk","offers":[],"cast":[{"name":"Fixture Actor","character":"Lead","profile":"https://image.tmdb.org/t/p/w185/fixture.png"},{"name":"Fixture Actor 2","character":"Role","profile":"https://image.tmdb.org/t/p/w185/fixture.png"},{"name":"No-photo actor","character":"","profile":None}]}))
    page.route("https://image.tmdb.org/**",lambda r:r.fulfill(content_type="image/png",body=poster if "/w342/" in r.request.url else backdrop if "/w780/" in r.request.url else portrait))
-   page.goto(base)
+   page.goto(base);page.get_by_role('navigation').get_by_role('button',name='Discover',exact=True).click()
    def no_overflow():assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
    def hit(locator):
     locator.scroll_into_view_if_needed()
     return locator.evaluate("""e=>{e.scrollIntoView({block:'center',inline:'center'});const r=e.getBoundingClientRect();return e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));}""")
    page.get_by_role("button",name="Edit filters").click();page.locator("#mood").fill("atmospheric slow-burn sci-fi under two hours")
    page.get_by_role("button",name="Find movies").click()
-   expect(page.locator("#swipe-card .film-score")).to_have_text("★ 8.1 / 10 · TMDB")
+   expect(page.locator("#swipe-card #reel-trailer")).to_contain_text("available after reveal")
    expect(page.locator("#swipe-card img")).to_be_visible()
    page.evaluate("window.scrollTo(0,0)");no_overflow()
    deck=page.locator("#swipe-card")
@@ -51,15 +51,15 @@ try:
    else: assert bounds['width']>=300 and bounds['height']>500 and page.locator('.desktop-context').is_visible()
    # All primary controls live inside the reel, above the always-visible nav.
    nav_top=page.locator("nav").bounding_box()["y"]
-   for name in ["Pass","Interested: open movie details","Save to Watchlist"]:
+   for name in ["Pass","Reveal film details","Save to Watchlist"]:
     button=page.get_by_role("button",name=name,exact=True);bound=button.bounding_box()
     assert bound['height']>=44 and bound['width']>=44 and bound['y']+bound['height']<=nav_top
     assert hit(button)
    page.screenshot(path=str(out/f"{width}-discover-fixture.png"))
-   for label in ("Pass","Interested: open movie details","Undo last choice","Edit filters"):
+   for label in ("Pass","Reveal film details","Undo last choice","Edit filters"):
     button=page.get_by_role("button",name=label,exact=True)
     if button.count() and button.is_enabled():assert hit(button),(width,label)
-   page.get_by_role("button",name="Interested").click()
+   page.get_by_role("button",name="Reveal film details").click()
    expect(page.locator("#detail-cast .cast-card")).to_have_count(3)
    expect(page.locator("#detail-media img")).to_be_visible()
    expect(page.get_by_role("link",name="Watch official trailer",exact=False)).to_be_visible()
@@ -70,7 +70,7 @@ try:
    page.screenshot(path=str(out/f"{width}-details-fixture.png"))
    for label in ("Save to Watchlist","Mark as watched (unrated)","Check trailer & availability","Save diary entry"):
     assert hit(page.get_by_role("button",name=label,exact=True)),(width,label)
-   page.get_by_role("navigation").get_by_role("button",name="Search").click();no_overflow()
+   page.get_by_role("navigation").get_by_role("button",name="Home").click();page.get_by_role("button",name="Search movies").click();no_overflow()
    page.get_by_role('searchbox',name='Search films').fill('Arrival');expect(page.locator('.film-row').first).to_be_visible()
    page.get_by_role("navigation").get_by_role("button",name="My Movies").click();no_overflow()
    page.get_by_role("navigation").get_by_role("button",name="Profile").click();no_overflow()

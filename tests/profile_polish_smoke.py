@@ -60,7 +60,7 @@ try:
    pg.get_by_role('navigation').get_by_role('button',name='My Movies').click()
    for label in ('Watched','Watchlist','Ratings'):reachable(pg.get_by_role('button',name=label,exact=True))
    no_overflow()
-   pg.get_by_role('navigation').get_by_role('button',name='Search',exact=True).click()
+   pg.get_by_role('button',name='Search movies').click()
    inp=pg.locator('#film-search');inp.fill('Or');inp.fill('Orbital');inp.fill('Orbital Harbor')
    expect(pg.get_by_text('Orbital Harbor',exact=True)).to_be_visible()
    assert len(searches)==1 and searches[0]['q']==['Orbital Harbor'],searches

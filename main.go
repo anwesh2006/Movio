@@ -29,12 +29,15 @@ import (
 //go:embed public/* catalog-data.json
 var assets embed.FS
 
-const policy = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https://image.tmdb.org; media-src 'self' blob:; connect-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
+const policy = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https://image.tmdb.org; media-src 'self' blob:; connect-src 'self'; frame-src https://embed.letterboxd.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
 const tmdbBase = "https://api.themoviedb.org/3/"
 
 var imgPath = regexp.MustCompile(`(?i)^/[a-z0-9_.-]+\.(jpg|jpeg|png|webp)$`)
 var trailerKey = regexp.MustCompile(`^[A-Za-z0-9_-]{11}$`)
 var staticTypes = map[string]string{
+	"/social.mjs":  "application/javascript; charset=utf-8",
+	"/social.css":  "text/css; charset=utf-8",
+	"/home.mjs":    "application/javascript; charset=utf-8",
 	"/reel.mjs":    "application/javascript; charset=utf-8",
 	"/avatars.mjs": "application/javascript; charset=utf-8", "/account.mjs": "application/javascript; charset=utf-8", "/auth-client.mjs": "application/javascript; charset=utf-8",
 	"/index.html": "text/html; charset=utf-8", "/app.mjs": "application/javascript; charset=utf-8",
@@ -129,6 +132,7 @@ func realScore(value float64, count int) *scoreRecord {
 }
 
 type upstreamMovie struct {
+	IMDbID        string `json:"imdb_id"`
 	Title         string `json:"title"`
 	Adult         *bool  `json:"adult"`
 	OriginalTitle string `json:"original_title"`
@@ -173,16 +177,19 @@ type offer struct {
 	Kind string `json:"kind"`
 }
 type movieRecord struct {
-	Film      *catalogFilm `json:"film,omitempty"`
-	Score     *scoreRecord `json:"score"`
-	Cast      []castRecord `json:"cast"`
-	Region    string       `json:"region"`
-	CheckedAt time.Time    `json:"checkedAt"`
-	Poster    *string      `json:"poster"`
-	Backdrop  *string      `json:"backdrop"`
-	Trailer   *string      `json:"trailer"`
-	Link      *string      `json:"link"`
-	Offers    []offer      `json:"offers"`
+	ExternalRatings *externalRatings `json:"externalRatings,omitempty"`
+	TMDBID          int64            `json:"tmdbId,omitempty"`
+	CommunityProof  string           `json:"communityProof,omitempty"`
+	Film            *catalogFilm     `json:"film,omitempty"`
+	Score           *scoreRecord     `json:"score"`
+	Cast            []castRecord     `json:"cast"`
+	Region          string           `json:"region"`
+	CheckedAt       time.Time        `json:"checkedAt"`
+	Poster          *string          `json:"poster"`
+	Backdrop        *string          `json:"backdrop"`
+	Trailer         *string          `json:"trailer"`
+	Link            *string          `json:"link"`
+	Offers          []offer          `json:"offers"`
 }
 type matchEntry struct {
 	at    time.Time

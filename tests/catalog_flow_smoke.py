@@ -37,13 +37,12 @@ with tempfile.TemporaryDirectory() as t:
    page=browser.new_page(viewport={'width':390,'height':844},reduced_motion='reduce');requests=[];errors=[]
    page.on('request',lambda r:requests.append(r.url));page.on('pageerror',lambda e:errors.append(str(e)))
    page.goto(base)
-   expect(page.locator('#catalog-status')).to_contain_text('TMDB discovery')
+   expect(page.locator('.home-catalog-status')).to_contain_text('Movie metadata via TMDB')
    # Browsing paginates using the actual API; no mass download.
-   if not page.get_by_role('button',name='Load more movies').is_visible():page.get_by_role('button',name='Edit filters').click()
    page.get_by_role('button',name='Load more movies').click()
-   expect(page.locator('#catalog-status')).to_contain_text('TMDB discovery')
+   expect(page.locator('.home-catalog-status')).to_contain_text('Movie metadata via TMDB')
    expect(page.get_by_role('button',name='Load more movies')).to_have_count(0)
-   page.get_by_role('navigation').get_by_role('button',name='Search',exact=True).click()
+   page.get_by_role('button',name='Search movies').click()
    title=page.get_by_role('searchbox',name='Search films')
    title.fill('Or');title.fill('Orbital');title.fill('Orbital Harbor')
    expect(page.get_by_role('button',name='Load more results')).to_be_visible()

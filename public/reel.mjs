@@ -54,56 +54,52 @@ export function mountPlayback(card,id){
  if(io)io.observe(card);else{inView=true;observe();}
 }
 
-export function attachReel(card,{onAdvance,canBack,onBack,onStart=()=>{},onCancel=()=>{},onIntent=()=>{}}) {
- let locked=false,drag=null,wheel=0,wheelAt=0,boundary=null;const abort=new AbortController(),opts={signal:abort.signal};
+export function attachReel(card,{onAdvance,canBack,onBack,onReveal=()=>{},onStart=()=>{},onCancel=()=>{},onIntent=()=>{}}) {
+ let locked=false,drag=null,wheel=0,wheelAt=0,boundary=null,x=0,y=0;const abort=new AbortController(),opts={signal:abort.signal};
  const stage=card.parentElement,next=stage.querySelector('.next-preview'),previous=stage.querySelector('.previous-preview'),hint=card.querySelector('.swipe-hint');
- function draw(y) {
+ function draw(){
   if(!card.isConnected)return;
-  const h=Math.max(1,stage.clientHeight),progress=Math.min(1,Math.abs(y)/h);
-  card.style.transform=y?'translate3d(0,'+y+'px,0)':'';
-  // Physically reveal the next poster under the lifting film; no fabricated
-  // neighboring film when exhausted or when pulling back.
+  const h=Math.max(1,stage.clientHeight),w=Math.max(1,stage.clientWidth),progress=Math.min(1,(Math.abs(x)||Math.abs(y))/(x?w:h));
+  card.style.transform=x||y?'translate3d('+x+'px,'+y+'px,0)':'';
   if(next){next.style.opacity=y<0?'1':'0';next.style.transform='translate3d(0,'+Math.max(0,h+y)+'px,0)';}
   if(previous){previous.style.opacity=y>0?'1':'0';previous.style.transform='translate3d(0,'+Math.min(0,y-h)+'px,0)';}
   card.style.setProperty('--drift',(-y*.08)+'px');
-  if(hint){hint.textContent=y>0?(canBack()?'Previous film':'First film'):'Next film';hint.style.opacity=String(Math.min(1,progress*5));}
-  // Once every pixel of this card has left the frame, expose the new controls
-  // immediately instead of waiting for an invisible offscreen oscillation.
-  if(boundary && y*boundary.direction>=h){const f=boundary.finish;boundary=null;queueMicrotask(f);}
+  if(hint){hint.textContent=x>0?'Reveal film':x<0?'Swipe right to reveal':y>0?(canBack()?'Previous film':'First film'):'Next film';hint.style.opacity=String(Math.min(1,progress*5));}
+  if(boundary&&(boundary.axis==='x'?x*boundary.direction>=w:y*boundary.direction>=h)){const f=boundary.finish;boundary=null;queueMicrotask(f);}
  }
- const physics=follower(0,draw);
- const commit=(direction,velocity=0)=>{
-  if(locked||(!canBack()&&direction>0))return;
-  locked=true;onStart();const dest=(stage.clientHeight+1)*direction;
+ const vertical=follower(0,v=>{y=v;draw();}),horizontal=follower(0,v=>{x=v;draw();});
+ const commit=(direction,velocity=0,axis='y')=>{
+  if(locked||axis==='y'&&!canBack()&&direction>0||axis==='x'&&direction!==1)return;
+  locked=true;onStart();const physics=axis==='x'?horizontal:vertical,dest=((axis==='x'?stage.clientWidth:stage.clientHeight)+1)*direction;
   let fired=false;
-  const fire=()=>{if(fired||!card.isConnected)return;fired=true;boundary=null;physics.stop();direction<0?onAdvance():onBack();};
+  const fire=()=>{if(fired||!card.isConnected)return;fired=true;boundary=null;physics.stop();if(axis==='x')onReveal();else direction<0?onAdvance():onBack();};
   if(reducedMotion()){fire();return;}
-  boundary={direction,finish:fire};physics.to(dest,{preset:RELEASE,velocity:Math.max(-2400,Math.min(2400,velocity)),done:fire});
+  boundary={direction,axis,finish:fire};physics.to(dest,{preset:RELEASE,velocity:Math.max(-2400,Math.min(2400,velocity)),done:fire});
  };
  card.addEventListener('pointerdown',e=>{
   if(locked||drag||!e.isPrimary||e.button!==0||e.target.closest('a,button,input,select,summary,[data-noswipe]'))return;
-  physics.stop();drag={pointer:e.pointerId,x:e.clientX,y:e.clientY,start:physics.value,axis:null,dy:0,samples:[[performance.now(),e.clientY]]};
+  vertical.stop();horizontal.stop();drag={pointer:e.pointerId,x:e.clientX,y:e.clientY,startX:x,startY:y,axis:null,delta:0,samples:[[performance.now(),e.clientX,e.clientY]]};
   try{card.setPointerCapture(e.pointerId);}catch{}
  },opts);
  card.addEventListener('pointermove',e=>{
   if(!drag||e.pointerId!==drag.pointer||locked)return;
   const rawY=e.clientY-drag.y,rawX=e.clientX-drag.x;
-  if(!drag.axis && Math.max(Math.abs(rawY),Math.abs(rawX))>8)drag.axis=Math.abs(rawY)>Math.abs(rawX)*1.1?'y':'x';
-  if(drag.axis!=='y')return;
-  if(!drag.dy)onIntent();
-  e.preventDefault();drag.dy=rawY;const now=performance.now();
-  drag.samples.push([now,e.clientY]);drag.samples=drag.samples.filter(([t])=>now-t<125);
-  // Follow once per animation frame, preserving momentum when the finger
-  // reverses direction, as opposed to interpolating a CSS duration.
-  physics.to(drag.start+resistance(rawY,stage.clientHeight,rawY>0&&!canBack()),{preset:DRAG,snap:reducedMotion()});
+  if(!drag.axis&&Math.max(Math.abs(rawY),Math.abs(rawX))>8)drag.axis=Math.abs(rawY)>Math.abs(rawX)*1.1?'y':'x';
+  if(!drag.axis)return;
+  if(!drag.delta)onIntent();
+  e.preventDefault();const now=performance.now();drag.delta=drag.axis==='y'?rawY:rawX;
+  drag.samples.push([now,e.clientX,e.clientY]);drag.samples=drag.samples.filter(([t])=>now-t<125);
+  if(drag.axis==='y')vertical.to(drag.startY+resistance(rawY,stage.clientHeight,rawY>0&&!canBack()),{preset:DRAG,snap:reducedMotion()});
+  else horizontal.to(drag.startX+resistance(rawX,stage.clientWidth,rawX<0),{preset:DRAG,snap:reducedMotion()});
  },opts);
  function release(e,cancel){
   if(!drag||drag.pointer!==e.pointerId)return;const d=drag;drag=null;
-  if(d.axis!=='y')return;
-  const now=performance.now(),sample=d.samples.find(([t])=>now-t<=130&&now-t>=8);
-  const velocity=sample?1000*(e.clientY-sample[1])/Math.max(8,now-sample[0]):0;
-  if(!cancel && reelDecision(d.dy,velocity,stage.clientHeight) && (d.dy<0||canBack())){commit(Math.sign(d.dy),velocity);return;}
-  physics.to(0,{preset:RELEASE,velocity:cancel?0:Math.max(-480,Math.min(480,velocity)),done:onCancel});
+  if(!d.axis){horizontal.to(0,{preset:RELEASE});vertical.to(0,{preset:RELEASE});return;}
+  const horizontalAxis=d.axis==='x',now=performance.now(),sample=d.samples.find(([t])=>now-t<=130&&now-t>=8);
+  const velocity=sample?1000*((horizontalAxis?e.clientX:e.clientY)-sample[horizontalAxis?1:2])/Math.max(8,now-sample[0]):0;
+  const span=horizontalAxis?stage.clientWidth:stage.clientHeight;
+  if(!cancel&&reelDecision(d.delta,velocity,span)&&(horizontalAxis?d.delta>0:d.delta<0||canBack())){commit(Math.sign(d.delta),velocity,d.axis);return;}
+  (horizontalAxis?horizontal:vertical).to(0,{preset:RELEASE,velocity:cancel?0:Math.max(-480,Math.min(480,velocity)),done:onCancel});
  }
  card.addEventListener('pointerup',e=>release(e,false),opts);
  card.addEventListener('pointercancel',e=>release(e,true),opts);
@@ -113,11 +109,11 @@ export function attachReel(card,{onAdvance,canBack,onBack,onStart=()=>{},onCance
   if(e.ctrlKey||Math.abs(e.deltaX)>Math.abs(e.deltaY)||e.target.closest('input,select'))return;
   if(e.cancelable)e.preventDefault();
   const time=performance.now(),delta=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?stage.clientHeight:1);
-  if(time-wheelAt>130 || Math.sign(wheel)!==Math.sign(delta))wheel=0;
+  if(time-wheelAt>130||Math.sign(wheel)!==Math.sign(delta))wheel=0;
   wheel+=delta;wheelAt=time;if(Math.abs(wheel)>=95){commit(-Math.sign(wheel));wheel=0;}
  },{signal:abort.signal,passive:false});
- card.addEventListener('keydown',e=>{if(e.target!==card||e.repeat)return;if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();commit(e.key==='ArrowDown'?-1:1);}},opts);
- return {next:()=>commit(-1),back:()=>commit(1),dispose:()=>{abort.abort();physics.stop();}};
+ card.addEventListener('keydown',e=>{if(e.target!==card||e.repeat)return;if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();commit(e.key==='ArrowDown'?-1:1);}else if(e.key==='ArrowRight'){e.preventDefault();commit(1,0,'x');}else if(e.key==='ArrowLeft'){e.preventDefault();}},opts);
+ return {next:()=>commit(-1),back:()=>commit(1),reveal:()=>commit(1,0,'x'),dispose:()=>{abort.abort();vertical.stop();horizontal.stop();}};
 }
 
 export function ratingMarkup(value){
