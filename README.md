@@ -121,3 +121,13 @@ then test real artwork from your signed-in personal account. The in-memory
 limits/cache are per function process/instance, not a cross-instance quota.
 
 TMDB approved compact SVG is stored unmodified in `public/tmdb-attribution.svg`, from the provider's official [Logos & Attribution](https://www.themoviedb.org/about/logos-attribution) page; used in About/Credits only when metadata is enabled.
+
+
+Canonical identity resolution: Arrival (2016) is pinned to the verified
+[official TMDB record 329865](https://www.themoviedb.org/movie/329865-arrival).
+Even pinned IDs must match runtime provider title, original language, director
+and release year (including official regional release-date records). Generic
+ambiguous searches verify at most four candidates by credits; if the initial
+year-scoped search finds none, exactly one title-only search is allowed before
+strict verification. A missing, contradictory, ambiguous or failed identity
+lookup never produces guessed art. Upstream requests remain bounded.

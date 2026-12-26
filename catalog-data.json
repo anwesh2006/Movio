@@ -5,6 +5,7 @@
       "title": "Arrival",
       "year": 2016,
       "language": "en",
+      "director": "Denis Villeneuve",
       "aliases": []
     },
     {
@@ -12,6 +13,7 @@
       "title": "Interstellar",
       "year": 2014,
       "language": "en",
+      "director": "Christopher Nolan",
       "aliases": []
     },
     {
@@ -19,6 +21,7 @@
       "title": "Blade Runner 2049",
       "year": 2017,
       "language": "en",
+      "director": "Denis Villeneuve",
       "aliases": []
     },
     {
@@ -26,6 +29,7 @@
       "title": "Ex Machina",
       "year": 2014,
       "language": "en",
+      "director": "Alex Garland",
       "aliases": []
     },
     {
@@ -33,6 +37,7 @@
       "title": "Coherence",
       "year": 2013,
       "language": "en",
+      "director": "James Ward Byrkit",
       "aliases": []
     },
     {
@@ -40,6 +45,7 @@
       "title": "Moon",
       "year": 2009,
       "language": "en",
+      "director": "Duncan Jones",
       "aliases": []
     },
     {
@@ -47,6 +53,7 @@
       "title": "The Prestige",
       "year": 2006,
       "language": "en",
+      "director": "Christopher Nolan",
       "aliases": []
     },
     {
@@ -54,6 +61,7 @@
       "title": "Memento",
       "year": 2000,
       "language": "en",
+      "director": "Christopher Nolan",
       "aliases": []
     },
     {
@@ -61,6 +69,7 @@
       "title": "12 Angry Men",
       "year": 1957,
       "language": "en",
+      "director": "Sidney Lumet",
       "aliases": []
     },
     {
@@ -68,6 +77,7 @@
       "title": "12 Angry Men",
       "year": 1997,
       "language": "en",
+      "director": "William Friedkin",
       "aliases": []
     },
     {
@@ -75,6 +85,7 @@
       "title": "Knives Out",
       "year": 2019,
       "language": "en",
+      "director": "Rian Johnson",
       "aliases": []
     },
     {
@@ -82,6 +93,7 @@
       "title": "The Grand Budapest Hotel",
       "year": 2014,
       "language": "en",
+      "director": "Wes Anderson",
       "aliases": []
     },
     {
@@ -89,6 +101,7 @@
       "title": "Paddington 2",
       "year": 2017,
       "language": "en",
+      "director": "Paul King",
       "aliases": []
     },
     {
@@ -96,6 +109,7 @@
       "title": "Chef",
       "year": 2014,
       "language": "en",
+      "director": "Jon Favreau",
       "aliases": []
     },
     {
@@ -103,6 +117,7 @@
       "title": "About Time",
       "year": 2013,
       "language": "en",
+      "director": "Richard Curtis",
       "aliases": []
     },
     {
@@ -110,6 +125,7 @@
       "title": "The Truman Show",
       "year": 1998,
       "language": "en",
+      "director": "Peter Weir",
       "aliases": []
     },
     {
@@ -117,6 +133,7 @@
       "title": "Aftersun",
       "year": 2022,
       "language": "en",
+      "director": "Charlotte Wells",
       "aliases": []
     },
     {
@@ -124,6 +141,7 @@
       "title": "Past Lives",
       "year": 2023,
       "language": "ko",
+      "director": "Celine Song",
       "aliases": [
         "패스트 라이브즈"
       ]
@@ -133,6 +151,7 @@
       "title": "Drive",
       "year": 2011,
       "language": "en",
+      "director": "Nicolas Winding Refn",
       "aliases": []
     },
     {
@@ -140,6 +159,7 @@
       "title": "Decision to Leave",
       "year": 2022,
       "language": "ko",
+      "director": "Park Chan-wook",
       "aliases": [
         "헤어질 결심"
       ]
@@ -149,6 +169,7 @@
       "title": "Parasite",
       "year": 2019,
       "language": "ko",
+      "director": "Bong Joon-ho",
       "aliases": [
         "기생충"
       ]
@@ -158,6 +179,7 @@
       "title": "Train to Busan",
       "year": 2016,
       "language": "ko",
+      "director": "Yeon Sang-ho",
       "aliases": [
         "부산행"
       ]
@@ -167,6 +189,7 @@
       "title": "Spirited Away",
       "year": 2001,
       "language": "ja",
+      "director": "Hayao Miyazaki",
       "aliases": [
         "千と千尋の神隠し"
       ]
@@ -176,6 +199,7 @@
       "title": "My Neighbor Totoro",
       "year": 1988,
       "language": "ja",
+      "director": "Hayao Miyazaki",
       "aliases": [
         "となりのトトロ"
       ]
@@ -185,6 +209,7 @@
       "title": "Perfect Days",
       "year": 2023,
       "language": "ja",
+      "director": "Wim Wenders",
       "aliases": [
         "PERFECT DAYS"
       ]
@@ -194,6 +219,7 @@
       "title": "Portrait of a Lady on Fire",
       "year": 2019,
       "language": "fr",
+      "director": "Céline Sciamma",
       "aliases": [
         "Portrait de la jeune fille en feu"
       ]
@@ -203,6 +229,7 @@
       "title": "Amélie",
       "year": 2001,
       "language": "fr",
+      "director": "Jean-Pierre Jeunet",
       "aliases": [
         "Le Fabuleux Destin d'Amélie Poulain"
       ]
@@ -212,6 +239,7 @@
       "title": "The Zone of Interest",
       "year": 2023,
       "language": "de",
+      "director": "Jonathan Glazer",
       "aliases": []
     },
     {
@@ -219,6 +247,7 @@
       "title": "In the Mood for Love",
       "year": 2000,
       "language": "zh",
+      "director": "Wong Kar-wai",
       "aliases": [
         "花樣年華"
       ]
@@ -228,6 +257,7 @@
       "title": "Yi Yi",
       "year": 2000,
       "language": "zh",
+      "director": "Edward Yang",
       "aliases": [
         "一一"
       ]
@@ -237,6 +267,7 @@
       "title": "Andhadhun",
       "year": 2018,
       "language": "hi",
+      "director": "Sriram Raghavan",
       "aliases": [
         "अंधाधुन"
       ]
@@ -246,6 +277,7 @@
       "title": "A Wednesday!",
       "year": 2008,
       "language": "hi",
+      "director": "Neeraj Pandey",
       "aliases": [
         "अ वेडनेसडे"
       ]
@@ -255,6 +287,7 @@
       "title": "Kahaani",
       "year": 2012,
       "language": "hi",
+      "director": "Sujoy Ghosh",
       "aliases": [
         "कहानी"
       ]
@@ -264,6 +297,7 @@
       "title": "Badla",
       "year": 2019,
       "language": "hi",
+      "director": "Sujoy Ghosh",
       "aliases": [
         "बदला"
       ]
@@ -273,6 +307,7 @@
       "title": "3 Idiots",
       "year": 2009,
       "language": "hi",
+      "director": "Rajkumar Hirani",
       "aliases": [
         "३ इडियट्स"
       ]
@@ -282,6 +317,7 @@
       "title": "Piku",
       "year": 2015,
       "language": "hi",
+      "director": "Shoojit Sircar",
       "aliases": [
         "पीकू"
       ]
@@ -291,6 +327,7 @@
       "title": "Drishyam",
       "year": 2013,
       "language": "ml",
+      "director": "Jeethu Joseph",
       "aliases": [
         "ദൃശ്യം"
       ]
@@ -300,6 +337,7 @@
       "title": "Drishyam",
       "year": 2015,
       "language": "hi",
+      "director": "Nishikant Kamat",
       "aliases": [
         "दृश्यम्"
       ]
@@ -309,6 +347,7 @@
       "title": "Kumbalangi Nights",
       "year": 2019,
       "language": "ml",
+      "director": "Madhu C. Narayanan",
       "aliases": [
         "കുമ്പളങ്ങി നൈറ്റ്സ്"
       ]
@@ -318,6 +357,7 @@
       "title": "96",
       "year": 2018,
       "language": "ta",
+      "director": "C. Prem Kumar",
       "aliases": [
         "96"
       ]
@@ -327,6 +367,7 @@
       "title": "Vikram",
       "year": 2022,
       "language": "ta",
+      "director": "Lokesh Kanagaraj",
       "aliases": [
         "விக்ரம்"
       ]
@@ -336,6 +377,7 @@
       "title": "The Farewell",
       "year": 2019,
       "language": "en",
+      "director": "Lulu Wang",
       "aliases": []
     },
     {
@@ -343,6 +385,7 @@
       "title": "Everything Everywhere All at Once",
       "year": 2022,
       "language": "en",
+      "director": "Daniel Kwan and Daniel Scheinert",
       "aliases": []
     },
     {
@@ -350,6 +393,7 @@
       "title": "The Invisible Guest",
       "year": 2016,
       "language": "es",
+      "director": "Oriol Paulo",
       "aliases": [
         "Contratiempo"
       ]
@@ -359,6 +403,7 @@
       "title": "The Secret in Their Eyes",
       "year": 2009,
       "language": "es",
+      "director": "Juan José Campanella",
       "aliases": [
         "El secreto de sus ojos"
       ]

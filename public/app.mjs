@@ -33,7 +33,7 @@ function artNodes(id){return [...main.querySelectorAll('[data-art-id]')].filter(
 function setArtCaption(el,loaded){
  if(el.dataset.artKind!=='backdrop')return;
  const cap=el.parentElement?.querySelector('.art-caption');if(!cap)return;
- cap.textContent=loaded?'TMDB artwork · trailer in details':config?'Artwork unavailable · check trailer in details':'Artwork & trailer unavailable offline';
+ const inDeck=!!el.closest('.swipe-stack');cap.textContent=loaded?(inDeck?'TMDB artwork · trailer in details':'Artwork via TMDB'):config?(inDeck?'Artwork unavailable · check trailer in details':'Artwork unavailable · check trailer below'):'Artwork & trailer unavailable offline';
 }
 function patchArt(el){
  const id=el.dataset.artId,entry=artState.get(id),detail=providerCache[id];

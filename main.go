@@ -47,6 +47,7 @@ type film struct {
 	Title    string
 	Year     int
 	Language string
+	Director string
 	Aliases  []string
 }
 type searchFilm struct {
@@ -60,7 +61,25 @@ type searchFilm struct {
 	Backdrop      string `json:"backdrop_path"`
 }
 type searchResults struct {
-	Results []searchFilm `json:"results"`
+	Results    []searchFilm `json:"results"`
+	TotalPages int          `json:"total_pages"`
+}
+
+// Only this pinned record was confirmed directly in TMDB's official site:
+// https://www.themoviedb.org/movie/329865-arrival (2016, Denis Villeneuve, English).
+// The provider must still corroborate the pinned identity before art is returned.
+var verifiedCatalogPins = map[string]int64{"arrival-2016": 329865}
+
+type verificationMovie struct {
+	searchFilm
+	Credits      struct{ Crew []struct{ Name, Job string } } `json:"credits"`
+	ReleaseDates struct {
+		Results []struct {
+			Dates []struct {
+				Date string `json:"release_date"`
+			} `json:"release_dates"`
+		}
+	} `json:"release_dates"`
 }
 type video struct {
 	Official        bool
@@ -125,21 +144,26 @@ type rateEntry struct {
 type settings struct {
 	token, password, base string
 	client                *http.Client
+	pins                  map[string]int64 // internal fixture override; production uses reviewed pins
 }
 type app struct {
-	cfg        settings
-	films      map[string]film
-	regions    map[string]bool
-	mu         sync.Mutex
-	matches    map[string]matchEntry
-	details    map[string]detailsEntry
-	flights    map[string]*matchFlight
-	rates      map[string]rateEntry
-	globalRate rateEntry
-	slots      chan struct{}
+	cfg          settings
+	films        map[string]film
+	regions      map[string]bool
+	mu           sync.Mutex
+	matches      map[string]matchEntry
+	details      map[string]detailsEntry
+	flights      map[string]*matchFlight
+	rates        map[string]rateEntry
+	globalRate   rateEntry
+	providerRate rateEntry
+	slots        chan struct{}
 }
 
 func newApp(cfg settings) *app {
+	if cfg.pins == nil {
+		cfg.pins = verifiedCatalogPins
+	}
 	if cfg.base == "" {
 		cfg.base = tmdbBase
 	}
@@ -192,8 +216,8 @@ func normalizeTitle(s string) string {
 		return ' '
 	}, s)), " ")
 }
-func sameTitle(f film, v searchFilm) bool {
-	if v.Adult || v.ID <= 0 || v.Language != f.Language || len(v.Date) < 4 || v.Date[:4] != strconv.Itoa(f.Year) {
+func sameIdentity(f film, v searchFilm) bool {
+	if v.Adult || v.ID <= 0 || v.Language != f.Language {
 		return false
 	}
 	for _, name := range append([]string{f.Title}, f.Aliases...) {
@@ -203,6 +227,113 @@ func sameTitle(f film, v searchFilm) bool {
 		}
 	}
 	return false
+}
+func inYear(date string, year int) bool {
+	return len(date) >= 5 && date[:4] == strconv.Itoa(year) && date[4] == '-'
+}
+func sameTitle(f film, v searchFilm) bool { return sameIdentity(f, v) && inYear(v.Date, f.Year) }
+func verifiedDirector(f film, v verificationMovie) bool {
+	seen := map[string]bool{}
+	for _, c := range v.Credits.Crew {
+		if c.Job == "Director" {
+			seen[normalizeTitle(c.Name)] = true
+		}
+	}
+	names := strings.Split(strings.TrimSpace(f.Director), " and ")
+	if len(names) == 0 {
+		return false
+	}
+	for _, n := range names {
+		if !seen[normalizeTitle(n)] {
+			return false
+		}
+	}
+	return true
+}
+func verifiedYear(f film, v verificationMovie) bool {
+	if inYear(v.Date, f.Year) {
+		return true
+	}
+	for _, region := range v.ReleaseDates.Results {
+		for _, r := range region.Dates {
+			if inYear(r.Date, f.Year) {
+				return true
+			}
+		}
+	}
+	return false
+}
+func (a *app) verifyMovieID(ctx context.Context, f film, id int64) (*searchFilm, error) {
+	if id <= 0 {
+		return nil, nil
+	}
+	var record verificationMovie
+	err := a.upstream(ctx, "movie/"+strconv.FormatInt(id, 10)+"?append_to_response=credits%2Crelease_dates", &record)
+	if err != nil {
+		return nil, err
+	}
+	if record.ID != id || !sameIdentity(f, record.searchFilm) || !verifiedYear(f, record) || !verifiedDirector(f, record) {
+		return nil, nil
+	}
+	return &record.searchFilm, nil
+}
+func (a *app) resolveMatch(work context.Context, f film) (*searchFilm, error) {
+	// A reviewed canonical ID avoids search-date ambiguity, without skipping
+	// identity validation. No user-supplied provider ID is ever accepted.
+	if id := a.cfg.pins[f.ID]; id > 0 {
+		return a.verifyMovieID(work, f, id)
+	}
+	q := url.Values{"include_adult": {"false"}, "query": {f.Title}, "year": {strconv.Itoa(f.Year)}}
+	var result searchResults
+	if err := a.upstream(work, "search/movie?"+q.Encode(), &result); err != nil {
+		return nil, err
+	}
+	exact := map[int64]searchFilm{}
+	for _, v := range result.Results {
+		if sameTitle(f, v) {
+			exact[v.ID] = v
+		}
+	}
+	if len(exact) == 1 && result.TotalPages <= 1 {
+		for _, v := range exact {
+			m := v
+			return &m, nil
+		}
+	}
+	if len(exact) == 0 {
+		// Some releases have different regional years. Try one unqualified
+		// title search, but require verified year and director before choosing.
+		q.Del("year")
+		if err := a.upstream(work, "search/movie?"+q.Encode(), &result); err != nil {
+			return nil, err
+		}
+		for _, v := range result.Results {
+			if sameIdentity(f, v) {
+				exact[v.ID] = v
+			}
+		}
+	}
+	// More candidates would be slow and increase the provider request budget.
+	// Do not silently choose the first candidate, including on a failed lookup.
+	if len(exact) == 0 || len(exact) > 4 {
+		return nil, nil
+	}
+	var chosen *searchFilm
+	matches := 0
+	for id := range exact {
+		v, err := a.verifyMovieID(work, f, id)
+		if err != nil {
+			return nil, err
+		}
+		if v != nil {
+			chosen = v
+			matches++
+		}
+	}
+	if matches != 1 {
+		return nil, nil
+	}
+	return chosen, nil
 }
 func (a *app) limit(peer, scope string, n int) bool {
 	a.mu.Lock()
@@ -247,6 +378,17 @@ func (a *app) upstream(ctx context.Context, path string, dst any) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+	a.mu.Lock()
+	now := time.Now()
+	if now.Sub(a.providerRate.since) >= time.Minute {
+		a.providerRate = rateEntry{since: now}
+	}
+	if a.providerRate.count >= 120 {
+		a.mu.Unlock()
+		return errors.New("provider request budget exhausted")
+	}
+	a.providerRate.count++
+	a.mu.Unlock()
 	req, e := http.NewRequestWithContext(ctx, http.MethodGet, a.cfg.base+path, nil)
 	if e != nil {
 		return errors.New("provider request failed")
@@ -295,23 +437,7 @@ func (a *app) findMatch(ctx context.Context, f film) (*searchFilm, error) {
 	// same bounded lookup; a seven-second context still caps its lifetime.
 	work, cancel := context.WithTimeout(context.WithoutCancel(ctx), 7*time.Second)
 	defer cancel()
-	var found searchResults
-	q := url.Values{"include_adult": {"false"}, "query": {f.Title}, "year": {strconv.Itoa(f.Year)}}
-	err := a.upstream(work, "search/movie?"+q.Encode(), &found)
-	var match *searchFilm
-	if err == nil {
-		matches := 0
-		for _, v := range found.Results {
-			if sameTitle(f, v) {
-				matches++
-				item := v
-				match = &item
-			}
-		}
-		if matches != 1 {
-			match = nil
-		}
-	}
+	match, err := a.resolveMatch(work, f)
 	a.mu.Lock()
 	pending.result, pending.err = match, err
 	if err == nil {
@@ -432,7 +558,7 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		var d upstreamMovie
 		e = a.upstream(r.Context(), "movie/"+strconv.FormatInt(found.ID, 10)+"?append_to_response=videos%2Cwatch%2Fproviders", &d)
-		if e != nil || (d.ID != 0 && d.ID != found.ID) {
+		if e != nil || d.ID != found.ID {
 			problem(w, 502, "Could not verify metadata provider.")
 			return
 		}

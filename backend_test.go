@@ -98,7 +98,7 @@ func TestVerifiedMetadataArtworkAndCache(t *testing.T) {
 		}
 	}))
 	defer s.Close()
-	a := newApp(settings{token: "fixture-token", base: s.URL + "/"})
+	a := newApp(settings{token: "fixture-token", base: s.URL + "/", pins: map[string]int64{}})
 	if code, _ := call(t, a, "/api/artwork?id=made-up"); code != 400 {
 		t.Fatal(code)
 	}
@@ -123,14 +123,14 @@ func TestAmbiguousAndMismatchDoNotInventArt(t *testing.T) {
 	for _, response := range []string{`{"results":[{"id":1,"title":"Arrival","release_date":"2016-11-01","original_language":"en"},{"id":2,"title":"Arrival","release_date":"2016-11-01","original_language":"en"}]}`, `{"results":[{"id":1,"title":"Arrival","release_date":"2016-11-01","original_language":"hi","poster_path":"/bad.jpg"}]}`} {
 		var n atomic.Int32
 		s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { n.Add(1); fmt.Fprint(w, response) }))
-		a := newApp(settings{token: "fixture", base: s.URL + "/"})
+		a := newApp(settings{token: "fixture", base: s.URL + "/", pins: map[string]int64{}})
 		if code, p := call(t, a, "/api/artwork?id=arrival-2016"); code != 200 || p["poster"] != nil || p["backdrop"] != nil {
 			t.Fatal(code, p)
 		}
 		if code, p := call(t, a, "/api/movie?id=arrival-2016&region=IN"); code != 200 || !strings.Contains(fmt.Sprint(p["error"]), "unambiguous") {
 			t.Fatal(code, p)
 		}
-		if n.Load() != 1 {
+		if n.Load() < 2 || n.Load() > 3 {
 			t.Fatal(n.Load())
 		}
 		s.Close()
@@ -151,7 +151,7 @@ func TestUpstreamRedirectAndOversizeRejected(t *testing.T) {
 				fmt.Fprint(w, "not JSON; fixture-token")
 			}
 		}))
-		a := newApp(settings{token: "fixture-token", base: s.URL + "/"})
+		a := newApp(settings{token: "fixture-token", base: s.URL + "/", pins: map[string]int64{}})
 		code, p := call(t, a, "/api/artwork?id=arrival-2016")
 		if code != 502 || strings.Contains(fmt.Sprint(p), "fixture-token") {
 			t.Fatal(code, p)
@@ -166,7 +166,7 @@ func TestConcurrentMatchesDeduplicateAndRateLimit(t *testing.T) {
 	var n atomic.Int32
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { n.Add(1); fmt.Fprint(w, matchJSON) }))
 	defer s.Close()
-	a := newApp(settings{token: "fixture", base: s.URL + "/"})
+	a := newApp(settings{token: "fixture", base: s.URL + "/", pins: map[string]int64{}})
 	var group sync.WaitGroup
 	for i := 0; i < 15; i++ {
 		group.Add(1)
@@ -223,5 +223,147 @@ func TestPlatformProtectionOptIn(t *testing.T) {
 	t.Setenv("MOVIO_PLATFORM_PROTECTED", "")
 	if platformProtected() {
 		t.Fatal("operator opt-in absent")
+	}
+}
+
+const pinnedArrival = `{"id":329865,"title":"Arrival","original_title":"Arrival","original_language":"en","release_date":"2017-01-12","poster_path":"/fixture-arrival.jpg","backdrop_path":"/fixture-arrival-wide.jpg","credits":{"crew":[{"name":"Denis Villeneuve","job":"Director"}]},"release_dates":{"results":[{"release_dates":[{"release_date":"2016-11-11T00:00:00.000Z"}]}]}}`
+
+func TestPinnedArrivalRevalidatesIdentityAndRegionalYear(t *testing.T) {
+	for _, test := range []struct {
+		name, record string
+		good         bool
+	}{
+		{"verified", pinnedArrival, true},
+		{"wrong id", strings.Replace(pinnedArrival, "329865", "77777", 1), false},
+		{"wrong director", strings.Replace(pinnedArrival, "Denis Villeneuve", "Another Director", 1), false},
+		{"wrong language", strings.Replace(pinnedArrival, `"original_language":"en"`, `"original_language":"fr"`, 1), false},
+		{"wrong year", strings.Replace(pinnedArrival, "2016-11-11", "2018-11-11", 1), false},
+		{"adult", strings.Replace(pinnedArrival, `"id":329865`, `"adult":true,"id":329865`, 1), false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				if r.URL.Path != "/movie/329865" {
+					t.Error("unexpected path", r.URL.Path)
+					w.WriteHeader(404)
+					return
+				}
+				switch r.URL.Query().Get("append_to_response") {
+				case "credits,release_dates":
+					fmt.Fprint(w, test.record)
+				case "videos,watch/providers":
+					fmt.Fprint(w, strings.Replace(detailJSON, `"id":1`, `"id":329865`, 1))
+				default:
+					t.Error("unexpected append")
+					w.WriteHeader(404)
+				}
+			}))
+			defer server.Close()
+			a := newApp(settings{token: "fixture", base: server.URL + "/"})
+			code, p := call(t, a, "/api/artwork?id=arrival-2016")
+			if code != 200 {
+				t.Fatal(code, p)
+			}
+			if test.good {
+				if p["backdrop"] != "https://image.tmdb.org/t/p/w780/fixture-arrival-wide.jpg" {
+					t.Fatal(p)
+				}
+				code, d := call(t, a, "/api/movie?id=arrival-2016&region=IN")
+				if code != 200 || d["trailer"] != "abcdefghijk" {
+					t.Fatal(code, d)
+				}
+				if calls.Load() != 2 {
+					t.Fatal("cached identity not reused", calls.Load())
+				}
+			} else {
+				if p["poster"] != nil || p["backdrop"] != nil {
+					t.Fatal("unverified pinned image", p)
+				}
+				if _, d := call(t, a, "/api/movie?id=arrival-2016&region=IN"); d["trailer"] != nil || d["error"] == nil {
+					t.Fatal("unverified trailer", d)
+				}
+				if calls.Load() != 1 {
+					t.Fatal(calls.Load())
+				}
+			}
+		})
+	}
+}
+func TestAmbiguousCandidatesAreCheckedByDirector(t *testing.T) {
+	for _, both := range []bool{false, true} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/search/movie":
+				fmt.Fprint(w, `{"results":[{"id":1,"title":"Arrival","original_language":"en","release_date":"2016-11-01","poster_path":"/wrong-search.jpg"},{"id":2,"title":"Arrival","original_language":"en","release_date":"2016-11-01"}]}`)
+			case "/movie/1", "/movie/2":
+				id := strings.TrimPrefix(r.URL.Path, "/movie/")
+				director := "Wrong Director"
+				if id == "2" || both {
+					director = "Denis Villeneuve"
+				}
+				fmt.Fprintf(w, `{"id":%s,"title":"Arrival","original_language":"en","release_date":"2016-11-01","poster_path":"/candidate-%s.jpg","credits":{"crew":[{"name":"%s","job":"Director"}]}}`, id, id, director)
+			default:
+				t.Error("unexpected path", r.URL.Path)
+				w.WriteHeader(404)
+			}
+		}))
+		a := newApp(settings{token: "fixture", base: server.URL + "/", pins: map[string]int64{}})
+		code, p := call(t, a, "/api/artwork?id=arrival-2016")
+		server.Close()
+		if code != 200 {
+			t.Fatal(code, p)
+		}
+		if both && p["poster"] != nil {
+			t.Fatal("ambiguous director match", p)
+		}
+		if !both && p["poster"] != "https://image.tmdb.org/t/p/w342/candidate-2.jpg" {
+			t.Fatal("must not choose first candidate", p)
+		}
+	}
+}
+func TestYearlessFallbackRequiresCorroboration(t *testing.T) {
+	var count atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		count.Add(1)
+		switch r.URL.Path {
+		case "/search/movie":
+			if r.URL.Query().Get("year") != "" {
+				fmt.Fprint(w, `{"results":[]}`)
+			} else {
+				fmt.Fprint(w, `{"results":[{"id":91,"title":"Arrival","original_language":"en","release_date":"2017-01-12"}]}`)
+			}
+		case "/movie/91":
+			fmt.Fprint(w, strings.Replace(pinnedArrival, "329865", "91", 1))
+		default:
+			t.Error("unexpected lookup", r.URL.Path)
+			w.WriteHeader(404)
+		}
+	}))
+	defer server.Close()
+	a := newApp(settings{token: "fixture", base: server.URL + "/", pins: map[string]int64{}})
+	code, p := call(t, a, "/api/artwork?id=arrival-2016")
+	if code != 200 || p["poster"] != "https://image.tmdb.org/t/p/w342/fixture-arrival.jpg" || count.Load() != 3 {
+		t.Fatal(code, p, count.Load())
+	}
+}
+func TestAmbiguousLookupFailureIsNotAFirstMatch(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/search/movie":
+			fmt.Fprint(w, `{"results":[{"id":1,"title":"Arrival","original_language":"en","release_date":"2016-11-01"},{"id":2,"title":"Arrival","original_language":"en","release_date":"2016-11-01"}]}`)
+		case "/movie/1":
+			fmt.Fprint(w, strings.Replace(pinnedArrival, "329865", "1", 1))
+		case "/movie/2":
+			w.WriteHeader(503)
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer server.Close()
+	a := newApp(settings{token: "fixture", base: server.URL + "/", pins: map[string]int64{}})
+	code, p := call(t, a, "/api/artwork?id=arrival-2016")
+	if code != 502 || p["poster"] != nil {
+		t.Fatal(code, p)
 	}
 }
