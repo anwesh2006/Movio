@@ -88,7 +88,7 @@ func TestVerifiedMetadataArtworkAndCache(t *testing.T) {
 			}
 			fmt.Fprint(w, matchJSON)
 		case "/movie/1":
-			if r.URL.Query().Get("append_to_response") != "videos,watch/providers,credits" {
+			if r.URL.Query().Get("append_to_response") != "videos,watch/providers,credits,release_dates" {
 				t.Error("invalid details query")
 			}
 			fmt.Fprint(w, detailJSON)
@@ -256,10 +256,13 @@ func TestPinnedArrivalRevalidatesIdentityAndRegionalYear(t *testing.T) {
 					return
 				}
 				switch r.URL.Query().Get("append_to_response") {
-				case "credits,release_dates":
-					fmt.Fprint(w, test.record)
-				case "videos,watch/providers,credits":
-					fmt.Fprint(w, strings.Replace(detailJSON, `"id":1`, `"id":329865`, 1))
+				case "videos,watch/providers,credits,release_dates":
+					var rec, extra map[string]any
+					json.Unmarshal([]byte(test.record), &rec)
+					json.Unmarshal([]byte(detailJSON), &extra)
+					rec["videos"] = extra["videos"]
+					rec["watch/providers"] = extra["watch/providers"]
+					json.NewEncoder(w).Encode(rec)
 				default:
 					t.Error("unexpected append")
 					w.WriteHeader(404)
@@ -279,8 +282,8 @@ func TestPinnedArrivalRevalidatesIdentityAndRegionalYear(t *testing.T) {
 				if code != 200 || d["trailer"] != "abcdefghijk" {
 					t.Fatal(code, d)
 				}
-				if calls.Load() != 2 {
-					t.Fatal("cached identity not reused", calls.Load())
+				if calls.Load() != 1 {
+					t.Fatal("combined response not reused", calls.Load())
 				}
 			} else {
 				if p["poster"] != nil || p["backdrop"] != nil {

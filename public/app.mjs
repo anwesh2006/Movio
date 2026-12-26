@@ -1,20 +1,81 @@
-import {films,genres,traits,languages,countries,fmtRuntime} from './catalog.mjs';
+import {AccountSync,mountAccount,accountAction,accountSubmit,parseBackup} from './account.mjs';
+import {films as seedFilms,genres,traits,languages,countries,fmtRuntime} from './catalog.mjs';
 import {blankIntent,parseIntent,initialState,emptyProfile,rankedDeck,searchFilms,updateLibrary} from './engine.mjs';
 import {readExport,previewImport,importPlan,commitImport,undoBatch} from './importer.mjs';
-import {spring,CARD,reducedMotion,installPressFeedback,enterView} from './motion.mjs';
+import {installPressFeedback,enterView} from './motion.mjs';
+import {officialTrailer,attachReel,ratingMarkup,connectRating,ownPreview,supplyPreview,forgetPreview,forgetAllPreviews,mountPlayback,stopPlayback} from './reel.mjs';
+import {safeRemoteFilm,discoverParams,fetchCatalogPage,persistedRemoteFilms,restoreRemoteFilms,boundedPageFilms} from './remote-catalog.mjs';
+const films=seedFilms.slice();
 const KEY='movio.local.v1';
 const $=s=>document.querySelector(s);
 const main=$('#main'), header=$('#header'), nav=$('#nav');
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const icon=(name,size=22)=>'<svg width="'+size+'" height="'+size+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+({discover:'<circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5 5-2Z"/>',search:'<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/>',library:'<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 3v18M17 3v18M3 8h4m-4 8h4M17 8h4m-4 8h4"/>',profile:'<circle cx="12" cy="7.5" r="3.5"/><path d="M4 21v-2a8 8 0 0 1 16 0v2H4Z"/>',filter:'<path d="M3 6h18M3 12h18M3 18h18"/><circle cx="8" cy="6" r="2" fill="#000000"/><circle cx="15" cy="12" r="2" fill="#000000"/><circle cx="10" cy="18" r="2" fill="#000000"/>',back:'<path d="m15 5-7 7 7 7M8 12h13"/>',check:'<path d="m5 12 4 4L19 6"/>',x:'<path d="m6 6 12 12M18 6 6 18"/>',bookmark:'<path d="M6 4h12v17l-6-4-6 4V4Z"/>',play:'<path d="m9 5 11 7-11 7V5Z" fill="currentColor" stroke="none"/>',file:'<path d="M6 3h7l5 5v13H6zM13 3v6h5M9 13h6M9 17h6"/>',plus:'<path d="M12 5v14M5 12h14"/>'}[name]||'')+'</svg>';
-let state=initialState(),storageOK=true;
-try{const saved=JSON.parse(localStorage.getItem(KEY)||'null');if(saved?.version===1&&saved.profile&&saved.library&&Array.isArray(saved.imports)){state={...saved,profile:{...emptyProfile(),...saved.profile}};}}catch{storageOK=false;}
-let page='discover',detailId=null,backPage='discover',detailReason=[],query='',intent=blankIntent(),session={passed:[],taken:[],interested:[]},lastSwipe=null,libraryTab='watched',libraryQuery='',searchQuery='',filterOpen=false,profileEditing=false,importEntries=null,importPreview=null,importFileName='',includeNotes=false,importError='',importSummary=null,importBusy=false,config=false,providerCache={},activeTrailer=false;
+let storageOK=true;
+function loadGuest(){try{const saved=JSON.parse(localStorage.getItem(KEY)||'null');if(saved?.version===1&&saved.profile&&saved.library&&Array.isArray(saved.imports))return {...saved,profile:{...emptyProfile(),...saved.profile}};}catch{storageOK=false;}return initialState();}
+let state=loadGuest(),accountGeneration=0,libraryScope='guest';
+const accounts=new AccountSync({loadGuest,applyState(next,mode){
+ const scope=mode==='account'?accounts.account.id:'guest';if(scope===libraryScope){state=next;render();return;}
+ libraryScope=scope;accountGeneration++;state=next;resetSession();query='';intent=blankIntent();filterOpen=false;profileEditing=false;profileExpanded.clear();detailId=null;detailReason=[];searchQuery='';libraryQuery='';
+ selectedImportFile=null;includeNotes=false;importEntries=null;importPreview=null;importSummary=null;importFileName='';importError='';importBusy=false;providerCache={};resetRemoteContext();forgetAllPreviews();
+ page='profile';render({scroll:true});
+},onStatus(){mountAccount(document.querySelector('#movio-account'),accounts);}});
+function persist(next){next.remoteFilms=persistedRemoteFilms(next,byId);if(accounts.accountMode){if(!accounts.record(next))throw Error('Unable to store pending edits in this tab.');}else localStorage.setItem(KEY,JSON.stringify(next));}
+let page='discover',detailId=null,backPage='discover',detailReason=[],query='',intent=blankIntent(),session={passed:[],taken:[],interested:[]},lastSwipe=null,libraryTab='watched',libraryQuery='',searchQuery='',filterOpen=false,profileEditing=false,importEntries=null,importPreview=null,importFileName='',includeNotes=false,importError='',importSummary=null,importBusy=false,config=false,providerCache={};
 const providerPending=new Set();
 let currentPick=null,toastTimer;const profileExpanded=new Set();
 const showToast=s=>{const t=$('#toast');t.textContent=s;t.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>{t.hidden=true},3500);};
-function save(){try{localStorage.setItem(KEY,JSON.stringify(state));storageOK=true;return true;}catch{storageOK=false;showToast('Could not save to this browser. Export before closing.');return false;}}
+function save(){try{persist(state);storageOK=true;return true;}catch{storageOK=false;showToast('Could not save to this browser. Export before closing.');return false;}}
 const byId=id=>films.find(f=>f.id===id);
+// Current search/discovery views are ephemeral. Only saved/favorite film descriptors
+// travel with the user's own state; no free-form mood, preferences or diary text is
+// transmitted in a metadata request. Never convert an actor/title guess into an ID.
+function freshPages(key=''){return {key,rows:[],page:0,more:true,pending:false,error:'',request:null};}
+let browse=freshPages(),remoteSearch=freshPages(),remoteSearchSubmitted=false;
+function resetRemoteContext(){clearTimeout(nextPrefetchTimer);feedAnchorId=null;nextReelId=null;browse.request?.abort();remoteSearch.request?.abort();browse=freshPages();remoteSearch=freshPages();remoteSearchSubmitted=false;searchQuery='';}
+function refreshFilmIndex(){
+ const all=new Map(seedFilms.map(f=>[f.id,f]));for(const f of [...restoreRemoteFilms(state),...browse.rows,...remoteSearch.rows]){
+  const detail=safeRemoteFilm(providerCache[f.id]?.film);all.set(f.id,detail?{...f,...detail}:f);
+ }
+ films.splice(0,films.length,...all.values());
+}
+function primeCatalogArt(rows){for(const f of rows)if(imageUrl(f.poster)||imageUrl(f.backdrop))artState.set(f.id,{status:'ready',poster:imageUrl(f.poster),backdrop:imageUrl(f.backdrop),score:f.score});}
+function livePool(){
+ if(!config)return seedFilms;
+ const dynamic=browse.rows.map(f=>({...f,...(safeRemoteFilm(providerCache[f.id]?.film)||{})}));
+ // A catalog list carries no exact runtimes; trusted bounds apply only to THIS
+ // provider query, never to search results or locally persisted descriptors.
+ const pool=[...dynamic,...seedFilms,...restoreRemoteFilms(state)];
+ // Prefer a prior interaction's own ID for otherwise indistinguishable rows;
+ // keep the liked/disliked films in the ranker's comparison set even when the
+ // eligibility filter correctly excludes them as recommendations.
+ const key=f=>f.title.toLowerCase()+'|'+(f.year||'')+'|'+f.language,result=new Map();
+ const interacted=f=>!!(state.library[f.id]||state.profile.favorites.includes(f.id)||session.passed.includes(f.id)||session.taken.includes(f.id)||session.interested.includes(f.id));
+ for(const f of pool){const k=key(f),prev=result.get(k);if(!prev||(!interacted(prev)&&interacted(f)))result.set(k,f);}
+ return [...result.values()];
+}
+function resetBrowseIfNeeded(){
+ const params=discoverParams(intent);const key=params?.toString()||'-';if(key!==browse.key){browse.request?.abort();browse=freshPages(key);}return params;
+}
+async function loadBrowse(manual=false){
+ if(!config)return;const params=resetBrowseIfNeeded(),g=browse;if(!params||g.pending||!g.more||(!manual&&g.error))return;
+ g.pending=true;g.error='';const ctl=new AbortController();g.request=ctl;const next=g.page+1;
+ try{const d=await fetchCatalogPage(params,next,{signal:ctl.signal});if(g!==browse)return;
+ const lo=params.has('minRuntime')?Number(params.get('minRuntime')):null,hi=params.has('maxRuntime')?Number(params.get('maxRuntime')):null;
+ g.rows=boundedPageFilms([...g.rows,...d.films.map(f=>({...f,runtimeMin:lo,runtimeMax:hi}))]);g.page=d.page;g.more=d.hasMore;primeCatalogArt(d.films);refreshFilmIndex();
+ }catch(e){if(ctl.signal.aborted)return;g.error='Live catalog unavailable. The offline selection still works.';}
+ finally{if(g===browse){g.pending=false;g.request=null;if(page==='discover'&&!currentPick)render();else patchCatalogStatus();}}
+}
+function patchCatalogStatus(){const el=$('#catalog-status');if(!el)return;el.replaceChildren();const text=document.createElement('span');text.textContent=!config?'Offline selection · '+seedFilms.length+' films':browse.error||(!browse.page?'Loading live catalog…':'TMDB discovery · '+browse.rows.length+' titles loaded');el.append(text);if(config&&browse.more&&!browse.pending){const b=document.createElement('button');b.type='button';b.dataset.action='more-discover';b.className='text-button';b.textContent=browse.error?'Retry live catalog':'Load more movies';el.append(' ',b);}}
+async function runRemoteSearch(more=false){
+ const term=searchQuery.trim();if(!config||!term||term.length>120)return;
+ if(!more||remoteSearch.key!==term){remoteSearch.request?.abort();remoteSearch=freshPages(term);}const g=remoteSearch;if(g.pending||!g.more)return;
+ remoteSearchSubmitted=true;g.pending=true;g.error='';const ctl=new AbortController();g.request=ctl;renderSearchResults();
+ try{const d=await fetchCatalogPage(new URLSearchParams({mode:'search',q:term}),g.page+1,{signal:ctl.signal});if(remoteSearch!==g)return;
+ g.rows=boundedPageFilms([...g.rows,...d.films]);g.page=d.page;g.more=d.hasMore;primeCatalogArt(d.films);refreshFilmIndex();}
+ catch(e){if(!ctl.signal.aborted)g.error=e.message;}
+ finally{if(remoteSearch===g){g.pending=false;g.request=null;if(page==='search')renderSearchResults();}}
+}
 const meta=f=>[f.year,fmtRuntime(f.runtime),languages[f.language]||f.language,f.genres.slice(0,2).join(', ')].join(' · ');
 const btn=(label,action,cls='',id='',attrs='')=>'<button type="button" class="'+cls+'" data-action="'+action+'"'+(id?' data-id="'+esc(id)+'"':'')+' '+attrs+'>'+label+'</button>';
 const link=(label,href,cls='')=>'<a class="'+cls+'" href="'+esc(href)+'" target="_blank" rel="noopener noreferrer">'+label+'</a>';
@@ -26,9 +87,12 @@ function artwork(f,kind){
  return '<div class="'+cls+'" data-art-id="'+esc(f.id)+'" data-art-kind="'+kind+'" data-art-state="idle"><div class="art-fallback" aria-hidden="true"><span class="art-initial">'+esc(initials(f))+'</span><small>'+f.year+'</small></div><div class="art-skeleton" aria-hidden="true"></div></div>';
 }
 function poster(f){return artwork(f,'poster');}
-function hero(f,details=false,deck=false){
- const p=providerCache[f.id],trail=p?.trailer;
- return '<div class="hero'+(deck?' ticket-media':'')+'">'+artwork(f,deck?'deck-poster':'backdrop')+(details&&activeTrailer&&trail?'<iframe title="Official trailer of '+esc(f.title)+'" src="https://www.youtube-nocookie.com/embed/'+esc(trail)+'" allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>':trail?btn(icon('play',25)+'<span>Play official trailer</span>',details?'play':'details-play','play-trailer',f.id):'<span class="art-caption">'+(config?(details?'Check trailer below':'Trailer availability · view details'):'Trailer unavailable offline')+'</span>')+'</div>';
+function trailerLink(f,cls='play-trailer'){
+ const url=officialTrailer(providerCache[f.id]?.trailer);if(!url)return '';
+ return '<a class="'+cls+'" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer" aria-label="Watch official trailer for '+esc(f.title)+' on YouTube (opens new tab)">'+icon('play',18)+'<span>Official trailer ↗</span></a>';
+}
+function hero(f,details=false){
+ return '<div class="hero">'+artwork(f,'backdrop')+(details&&trailerLink(f)||'<span class="art-caption">'+(config?'Artwork via TMDB':'Offline artwork')+'</span>')+'</div>';
 }
 function artNodes(id){return [...main.querySelectorAll('[data-art-id]')].filter(el=>el.dataset.artId===id);}
 const goodScore=s=>s&&Number.isFinite(s.value)&&s.value>0&&s.value<=10&&Number.isInteger(s.count)&&s.count>0;
@@ -52,9 +116,9 @@ function patchArt(el){
   if(old)old.remove();el.dataset.artState=entry?.status==='loading'||entry?.status==='queued'?'loading':'unavailable';if(el.dataset.artState==='loading'){const cap=el.parentElement?.querySelector('.art-caption');if(cap)cap.textContent='Loading artwork…';}else setArtCaption(el,false);return;
  }
  if(old?.getAttribute('src')===url)return;
- if(old)old.remove();const img=document.createElement('img');img.alt='';img.decoding='async';img.draggable=false;img.className='film-artwork'+(!isDeck&&!isPoster&&!backdrop?' poster-as-backdrop':isDeck&&!poster?' backdrop-as-poster':'');
+ if(old)old.remove();const img=document.createElement('img');img.alt='';img.decoding='async';img.draggable=false;if('fetchPriority' in img)img.fetchPriority=el.closest('#swipe-card,#detail-media')?'high':'low';img.className='film-artwork'+(!isDeck&&!isPoster&&!backdrop?' poster-as-backdrop':isDeck&&!poster?' backdrop-as-poster':'');
  el.dataset.artState='loading';
- img.addEventListener('load',()=>{if(!el.contains(img))return;el.dataset.artState='loaded';setArtCaption(el,true);if(!reducedMotion())spring(0,1,{precision:.015,update:v=>{img.style.opacity=String(Math.max(0,Math.min(1,v)));},done:()=>{img.style.opacity='';}});},{once:true});
+ img.addEventListener('load',()=>{if(!el.contains(img))return;el.dataset.artState='loaded';setArtCaption(el,true);},{once:true});
  img.addEventListener('error',()=>{if(el.contains(img)){img.remove();el.dataset.artState='unavailable';setArtCaption(el,false);}},{once:true});
  el.append(img);img.src=url;
 }
@@ -84,53 +148,23 @@ function observeArtwork(){
   if(config){if(artObserver)artObserver.observe(el);else if(el.getBoundingClientRect().top<innerHeight+100)requestArt(el);}
  }
 }
-let swipeCancel=null,swipeLocked=false,swipeDrag=null;
-function cancelSwipe(){swipeCancel?.();swipeCancel=null;swipeLocked=false;swipeDrag=null;}
-function drawSwipe(card,x,alpha=1){
- if(!card.isConnected)return;card.style.transform='translateX('+x+'px) rotate('+Math.max(-7,Math.min(7,x*.024))+'deg)';card.style.opacity=String(Math.max(0,Math.min(1,alpha)));
- const peek=card.previousElementSibling;if(peek){const t=Math.min(1,Math.abs(x)/(card.clientWidth*.36||100));peek.style.opacity=String(t);peek.style.transform='translateY('+10*(1-t)+'px) scale('+(.96+.04*t)+')';}
- const hint=card.querySelector('.swipe-hint');if(hint){hint.textContent=x>0?'Interested':'Pass';hint.style.opacity=String(Math.min(1,Math.max(0,(Math.abs(x)-20)/60)));}
+let reel=null,disposeRating=null,undoHistory=[],spotlightId=null,feedAnchorId=null,nextReelId=null,nextPrefetchTimer=null;
+function scheduleNext(active,id){clearTimeout(nextPrefetchTimer);if(!id||id===active||navigator.connection?.saveData||document.hidden)return;
+ nextPrefetchTimer=setTimeout(()=>{if(page==='discover'&&!filterOpen&&currentPick?.film.id===active&&nextReelId===id&&!document.hidden&&!providerInFlight(id)&&!providerFresh(providerCache[id]))void loadProvider(id,{auto:true});},650);
 }
-function animateChoice(action,id,from=0,velocity=0){
- const card=$('#swipe-card');
- if(swipeLocked||!currentPick||currentPick.film.id!==id)return;
- if(!card||reducedMotion()){finishChoice(action,id);return;}
- swipeCancel?.();swipeLocked=true;
- const target=(action==='interested'?1:-1)*(card.clientWidth+70);
- swipeCancel=spring(from,target,{preset:CARD,velocity,precision:1.4,update:x=>drawSwipe(card,x,1-.72*Math.min(1,Math.abs(x)/Math.abs(target))),done:()=>{
-  swipeLocked=false;swipeCancel=null;if(card.isConnected&&page==='discover')finishChoice(action,id);
- }});
-}
-function attachSwipe(card,id){
- card.addEventListener('pointerdown',e=>{
-  if(swipeLocked||!e.isPrimary||e.button!==0||e.target.closest('button,a,input,iframe'))return;
-  swipeCancel?.();drawSwipe(card,0);swipeDrag={id:e.pointerId,x:e.clientX,y:e.clientY,samples:[[performance.now(),e.clientX]],horizontal:false,dx:0};
- });
- card.addEventListener('pointermove',e=>{
-  const d=swipeDrag;if(!d||e.pointerId!==d.id)return;
-  const dx=e.clientX-d.x,dy=e.clientY-d.y;
-  if(!d.horizontal&&Math.max(Math.abs(dx),Math.abs(dy))>9){
-   if(Math.abs(dy)>Math.abs(dx)*1.2){swipeDrag=null;return;}
-   if(Math.abs(dx)>Math.abs(dy)*1.2){d.horizontal=true;try{card.setPointerCapture(e.pointerId);}catch{}}
-  }
-  if(d.horizontal){e.preventDefault();d.dx=dx;const now=performance.now();d.samples.push([now,e.clientX]);d.samples=d.samples.filter(([t])=>now-t<110).slice(-8);drawSwipe(card,dx);}
- });
- function settle(e,cancelled){
-  const d=swipeDrag;if(!d||e.pointerId!==d.id)return;swipeDrag=null;if(!d.horizontal)return;
-  const now=performance.now(),old=d.samples.find(([t])=>now-t>8&&now-t<=135),dx=d.dx;
-  const v=old?(e.clientX-old[1])/Math.max(1,now-old[0]):0;
-  const accepted=!cancelled&&(Math.abs(dx)>Math.max(40,card.clientWidth*.25)||Math.abs(dx)>32&&Math.abs(v)>.55&&Math.sign(v)===Math.sign(dx));
-  if(accepted){animateChoice(dx>0?'interested':'pass',id,dx,Math.max(-1600,Math.min(1600,v*1000)));return;}
-  swipeCancel=spring(dx,0,{preset:CARD,velocity:cancelled?0:Math.max(-500,Math.min(500,v*1000)),precision:.6,update:x=>drawSwipe(card,x),done:()=>{drawSwipe(card,0);swipeCancel=null;}});
- }
- card.addEventListener('pointerup',e=>settle(e,false));card.addEventListener('pointercancel',e=>settle(e,true));card.addEventListener('lostpointercapture',e=>{if(e.target===card)settle(e,true);});
- card.addEventListener('dragstart',e=>e.preventDefault());
-}
+function cancelSwipe(){clearTimeout(nextPrefetchTimer);reel?.dispose();reel=null;disposeRating?.();disposeRating=null;stopPlayback();}
 function finishChoice(action,id){
  if(!currentPick||currentPick.film.id!==id)return;
- lastSwipe=structuredClone(session);
- if(action==='pass'){session.passed.push(id);render({enter:true});showToast('Passed for tonight.');}
+ if(config&&browse.page>0&&browse.more&&browse.rows.filter(f=>!session.passed.includes(f.id)&&!session.taken.includes(f.id)&&!state.library[f.id]?.hidden&&!state.library[f.id]?.watched).length<=4)void loadBrowse();
+ const prev=structuredClone(session);
+ undoHistory.push({session:prev,spotlightId,id});if(undoHistory.length>40)undoHistory.shift();lastSwipe=prev;spotlightId=null;feedAnchorId=action==='pass'?nextReelId:null;
+ if(action==='pass'){session.passed.push(id);render();}
  else{session.taken.push(id);session.interested.push(id);openDetails(id);}
+}
+function undoChoice(){
+ if(!lastSwipe)return;
+ const restore=undoHistory.pop();session=restore?.session||lastSwipe;spotlightId=restore?.spotlightId||null;feedAnchorId=restore?.id||null;lastSwipe=undoHistory.at(-1)?.session||null;
+ render();showToast('Previous film restored.');
 }
 function headerRender(){
  if(page==='details'||page==='import'){
@@ -138,7 +172,7 @@ function headerRender(){
  header.innerHTML=btn(icon('back')+'<span>'+esc(page==='import'?'Profile':backPage==='library'?'My Movies':backPage==='search'?'Search':backPage==='profile'?'Profile':'Discover')+'</span>','back','back-link')+'<h1>'+label+'</h1><span></span>';
  }else{
  const label={discover:'Movio',search:'Search',library:'My Movies',profile:'Taste Profile'}[page];
- header.innerHTML=(page==='discover'&&lastSwipe?btn('Undo','undo','text-button deck-undo','','aria-label="Undo last choice"'):'')+'<h1 class="'+(page==='discover'?'wordmark':'')+'">'+label+(page==='discover'?'<span>.</span>':'')+'</h1>'+(page==='discover'?btn(icon('filter'),'filters','icon-btn','','aria-label="Edit filters"'):'<span class="local-badge"><i></i> Local</span>');
+ header.innerHTML=(page==='discover'&&lastSwipe?btn('Undo','undo','text-button deck-undo','','aria-label="Undo last choice"'):'')+'<h1 class="'+(page==='discover'?'wordmark':'')+'">'+label+(page==='discover'?'<span>.</span>':'')+'</h1>'+(page==='discover'?btn(icon('filter'),'filters','icon-btn','','aria-label="Edit filters"'):'<span class="local-badge"><i></i> '+(accounts.accountMode?'Account':'Local')+'</span>');
  }
  const current=page==='details'?backPage:page==='import'?'profile':page;
  nav.innerHTML=[['discover','Discover'],['search','Search'],['library','My Movies'],['profile','Profile']].map(([p,label])=>btn(icon(p)+'<span>'+label+'</span>','nav',current===p?'nav-item active':'nav-item',p,current===p?'aria-current="page"':'')).join('');
@@ -156,42 +190,66 @@ function pickChecks(arr,values,name){return arr.map(([id,label])=>'<label class=
 function filterSheet(){
  return '<section class="panel filter-panel"><div class="section-head"><h2>Fine-tune tonight</h2>'+btn(icon('x',18),'close-filters','icon-btn','','aria-label="Close filters"')+'</div><form id="filter-form"><div class="field-grid"><label>Maximum runtime<input name="max" type="number" min="1" max="1000" placeholder="Any minutes" value="'+esc(intent.max??'')+'"></label><label>Runtime limit<select name="inclusive">'+selectOptions([['no','Under'],['yes','At most']],intent.inclusive?'yes':'no')+'</select></label><label>Minimum runtime<input name="min" type="number" min="1" max="1000" placeholder="Any minutes" value="'+esc(intent.min??'')+'"></label><label>Minimum limit<select name="min-inclusive">'+selectOptions([['no','Over'],['yes','At least']],intent.minInclusive?'yes':'no')+'</select></label></div><fieldset><legend>Genres (any of)</legend><div class="chips">'+pickChecks(genres.map(x=>[x,x]),intent.genres,'genres')+'</div></fieldset><fieldset><legend>Exclude genres</legend><div class="chips">'+pickChecks(genres.map(x=>[x,x]),intent.exclude,'exclude')+'</div></fieldset><fieldset><legend>Original language</legend><div class="chips">'+pickChecks(Object.entries(languages),intent.languages,'languages')+'</div></fieldset><fieldset><legend>Story style</legend><div class="chips">'+pickChecks(traits.map(x=>[x,x]),intent.traits,'traits')+'</div></fieldset><label class="toggle-row"><input type="checkbox" name="rewatch" '+(intent.rewatch?'checked':'')+'> Include films I have watched</label><button class="primary full" type="submit">'+(intent.needsReview?'Apply supported filters only':'Apply filters')+'</button></form></section>';
 }
+function tunePanel(){
+ return '<section class="tune-panel"><p class="micro">CURATE YOUR FEED</p><form id="mood-form" class="mood-box"><label for="mood">What are you in the mood for?</label><div class="mood-input">'+icon('search')+'<input id="mood" name="mood" type="search" maxlength="240" placeholder="Atmospheric sci-fi under two hours" value="'+esc(query)+'"><button type="submit" class="go" aria-label="Find movies">'+icon('check',20)+'</button></div></form><div class="chips session-chips">'+chips()+'</div>'+(intent.warnings.length?'<div class="notice" role="status">'+intent.warnings.map(x=>'<div>'+esc(x)+'</div>').join('')+'</div>':'')+filterSheet()+'</section>';
+}
+const reelMeta=f=>[f.year,Number.isFinite(f.runtime)?fmtRuntime(f.runtime):'',languages[f.language]||f.language,...f.genres.slice(0,2)].filter(Boolean).join(' · ');
+function refreshReelTrailer(id){
+ if(page!=='discover'||currentPick?.film.id!==id)return;
+ const host=$('#reel-trailer');if(!host)return;const f=currentPick.film;
+ const html=trailerLink(f,'reel-trailer');if(html){if(host.firstElementChild?.href!==officialTrailer(providerCache[id]?.trailer))host.innerHTML=html;}
+ else {const msg=config?(providerInFlight(id)?'Checking trailer…':providerCache[id]?'No verified trailer available':''):'Poster only · offline';if(host.textContent!==msg)host.textContent=msg;}
+}
 function discover(){
- const deck=rankedDeck(intent,state,session);currentPick=deck[0]||null;
- let body='<form id="mood-form" class="mood-box"><label for="mood">What are you in the mood for?</label><div class="mood-input">'+icon('search')+'<input id="mood" name="mood" type="search" maxlength="240" placeholder="Atmospheric, slow-burn mystery" value="'+esc(query)+'"><button type="submit" class="go" aria-label="Find movies">'+icon('check',20)+'</button></div></form><div class="chips session-chips">'+chips()+'</div>';
- if(filterOpen)body+=filterSheet();
- if(intent.warnings.length)body+='<div class="notice" role="status">'+intent.warnings.map(x=>'<div>'+esc(x)+'</div>').join('')+'</div>';
- body+='<div class="section-head eyebrow"><span>Tonight’s picks</span><span>'+deck.length+' in this batch</span></div>';
- if(!currentPick){body+='<section class="empty panel"><h2>No matches right now</h2><p>All selected restrictions are still active. Try a different mood, review your filters, or restart the passed films.</p><div class="stack">'+btn('Review filters','filters','primary full')+btn('Restart this session','restart','secondary full')+btn('Clear tonight’s filters','clear-intent','text-button')+'</div></section>'}
- else{
- const {film:f,reasons}=currentPick,next=deck[1]?.film,third=deck[2]?.film;
- const genresLine=film=>'<div class="ticket-genres">'+film.genres.slice(0,3).map(g=>'<span>'+esc(g)+'</span>').join('')+'</div>';
- const side=(film,direction)=>film?'<div class="deck-peek '+direction+'" inert aria-hidden="true">'+artwork(film,'deck-poster')+'</div>':'';
- const behind='<div class="next-preview ticket-card" inert aria-hidden="true">'+(next?hero(next,false,true)+'<div class="movie-info"><h2>'+esc(next.title)+'</h2>'+genresLine(next)+'<p class="ticket-meta">'+next.year+' · '+fmtRuntime(next.runtime)+'</p></div>':'<div class="preview-end">End of this batch</div>')+'</div>';
- body+='<div class="swipe-stack">'+side(third,'peek-left')+side(next,'peek-right')+behind+'<article class="movie-card ticket-card" id="swipe-card" aria-label="Recommendation: '+esc(f.title)+'">'+hero(f,false,true)+'<span class="swipe-hint" aria-hidden="true"></span><div class="movie-info"><button type="button" data-action="details" data-id="'+f.id+'" class="title-button"><h2>'+esc(f.title)+'</h2><span aria-hidden="true">↗</span></button>'+genresLine(f)+'<p class="ticket-meta">'+esc(f.year+' · '+fmtRuntime(f.runtime)+' · '+languages[f.language])+'</p>'+scoreMarkup(f.id)+'<div class="actions two">'+btn(icon('x',18)+' Pass','pass','secondary ticket-pass',f.id)+btn(icon('check',18)+' Interested','interested','primary ticket-yes',f.id)+'</div></div></article></div><div class="under-actions"><span>Swipe or use the buttons</span></div><section class="pick-context"><div class="reason"><strong>Why this:</strong> '+esc(reasons.join(' '))+'</div><p class="synopsis">'+esc(f.description)+'</p></section>';
+ if(config)resetBrowseIfNeeded();const pool=livePool();let deck=rankedDeck(intent,state,session,pool);
+ if(config&&!browse.page&&!browse.pending&&!browse.error)void loadBrowse();
+ const anchor=feedAnchorId&&pool.find(f=>f.id===feedAnchorId);
+ if(anchor&&deck[0]?.film.id!==anchor.id){const pick=rankedDeck(intent,state,session,[anchor],1)[0];if(pick)deck=[pick,...deck.filter(x=>x.film.id!==anchor.id)];}
+ const spotlight=spotlightId&&byId(spotlightId);if(spotlight)deck=[{film:spotlight,reasons:['You chose this film for a local preview.']},...deck.filter(p=>p.film.id!==spotlight.id)];
+ currentPick=deck[0]||null;
+ if(filterOpen){main.innerHTML=tunePanel()+'<p class="footnote" id="catalog-status"></p>';patchCatalogStatus();return;}
+ if(!currentPick){
+  main.innerHTML='<section class="empty panel"><p class="micro">DISCOVERY</p><h2>No matches right now</h2><p>Try another mood, adjust your filters, or revisit films you passed.</p><div class="stack">'+btn('Review filters','filters','primary full')+btn('Restart this session','restart','secondary full')+btn('Clear tonight’s filters','clear-intent','text-button')+'</div></section><p class="footnote" id="catalog-status"></p>';patchCatalogStatus();return;
  }
-
- body+='<p class="footnote">Curated starter catalog · '+films.length+' films · Ratings and notes stay on this device.' + (config?' Artwork lookups use movie IDs only.':'') + '</p>';main.innerHTML=body;
- const card=$('#swipe-card');if(card)attachSwipe(card,currentPick.film.id);
+ const {film:f,reasons}=currentPick,previous=byId(undoHistory.at(-1)?.id);
+ // A pass changes ranking. Preview the actual resulting first pick, not the
+ // second item in today's diversity-ranked batch (those need not match).
+ const next=rankedDeck(intent,state,{...session,passed:[...session.passed,f.id]},pool,1)[0]?.film;
+ nextReelId=next?.id||null;feedAnchorId=f.id;
+ const index=String((session.passed||[]).length+(session.taken||[]).length+1).padStart(2,'0');
+ const saved=!!state.library[f.id]?.watchlist;
+ const nextLayer='<aside class="next-preview" inert aria-hidden="true" data-preview-id="'+esc(next?.id||'')+'">'+(next?artwork(next,'deck-poster'):'')+'</aside>'+(previous?'<aside class="previous-preview" inert aria-hidden="true">'+artwork(previous,'deck-poster')+'</aside>':'');
+ const rail=btn(icon('bookmark',21)+'<span>'+(saved?'Saved':'Save')+'</span>','reel-save','reel-action',f.id,'aria-pressed="'+saved+'" aria-label="'+(saved?'Remove from watchlist':'Save to Watchlist')+'"')+btn(icon('plus',21)+'<span>Details</span>','interested','reel-action',f.id,'aria-label="Interested: open movie details"')+btn('<span class="next-chevron" aria-hidden="true">↓</span><span>Next</span>','pass','reel-action',f.id,'aria-label="Pass"');
+ const labels='<div class="reel-copy"><div class="reel-kicker"><i></i> TONIGHT’S PICK <b>/</b> '+esc(index)+'</div><button type="button" class="title-button" data-action="details" data-id="'+esc(f.id)+'"><h2>'+esc(f.title)+'</h2></button><p class="reel-meta">'+esc(reelMeta(f))+'</p>'+scoreMarkup(f.id)+'<p class="reel-synopsis">'+esc(f.description)+'</p><div class="reel-links"><span id="reel-trailer" aria-live="polite">'+trailerLink(f,'reel-trailer')+'</span><button type="button" data-reel-play class="reel-pill" hidden>Play preview</button><button type="button" data-reel-sound class="reel-pill" hidden>Sound off</button></div><small class="player-notice" hidden></small></div>';
+ main.innerHTML='<div class="reel-layout"><div class="swipe-stack reel-stage">'+nextLayer+'<article id="swipe-card" class="movie-card reel-card" tabindex="0" aria-label="Recommendation: '+esc(f.title)+'. Swipe up for the next film or use the Next button."><div class="hero reel-media">'+artwork(f,'deck-poster')+'</div><div class="reel-vignette" aria-hidden="true"></div><div class="reel-stamp" aria-hidden="true">M <i></i> DISCOVERY</div><span class="swipe-hint" aria-hidden="true"></span>'+labels+'<div class="reel-actions">'+rail+'</div><div class="reel-tail"><span class="tail-line"></span><span>SWIPE UP FOR NEXT</span><span class="tail-line"></span></div></article></div><aside class="desktop-context"><p class="micro">MOVIO / DISCOVERY</p><h2>The screening room.</h2><p class="desk-hint">One film at a time.</p><div class="desk-rule"></div><p class="micro">WHY THIS PICK</p><p class="reason">'+esc(reasons.join(' '))+'</p>'+(next?'<div class="desk-rule"></div><p class="micro">ON DECK</p><div class="desk-next">'+poster(next)+'<div><strong>'+esc(next.title)+'</strong><p>'+esc(reelMeta(next))+'</p></div></div>':'')+btn('Tune your feed '+icon('filter',16),'filters','secondary desk-tune')+'<p class="footnote" id="catalog-status"></p></aside></div>';patchCatalogStatus();
+ const card=$('#swipe-card');
+ reel=attachReel(card,{canBack:()=>!!lastSwipe,onStart:stopPlayback,onAdvance:()=>finishChoice('pass',f.id),onBack:undoChoice});
+ mountPlayback(card,f.id);
+ if(config){loadProvider(f.id,{auto:true});scheduleNext(f.id,nextReelId);}refreshReelTrailer(f.id);
 }
 function rows(fs,{library=false}={}){
  if(!fs.length)return '<div class="empty"><p>No movies here yet.</p>'+btn('Search films','nav','text-button','search')+'</div>';
  return '<div class="list">'+fs.map(f=>{
  const r=state.library[f.id];const date=r?.watchDates?.at(-1);
- return '<button class="film-row" type="button" data-action="details" data-id="'+f.id+'">'+poster(f)+'<div class="row-main"><strong>'+esc(f.title)+'</strong><span>'+esc(f.year+' · '+fmtRuntime(f.runtime)+' · '+languages[f.language])+'</span>'+(library&&r?.watched?'<span>'+esc(date?'Watched '+date:'Watched · date not logged')+'</span>':!library?'<span>'+esc(f.director)+'</span>':'')+'</div><span class="row-end">'+(r?.rating?'<span class="rating" aria-label="'+r.rating+' out of 5 stars">★ '+r.rating.toFixed(1)+'</span>':r?.watchlist?icon('bookmark',19):'<span aria-hidden="true">›</span>')+'</span></button>'}).join('')+'</div>';
+ return '<button class="film-row" type="button" data-action="details" data-id="'+f.id+'">'+poster(f)+'<div class="row-main"><strong>'+esc(f.title)+'</strong><span>'+esc(f.year+' · '+fmtRuntime(f.runtime)+' · '+(languages[f.language]||f.language||'Language unknown'))+'</span>'+(library&&r?.watched?'<span>'+esc(date?'Watched '+date:'Watched · date not logged')+'</span>':!library?'<span>'+esc(f.director)+'</span>':'')+'</div><span class="row-end">'+(r?.rating?'<span class="rating" aria-label="'+r.rating+' out of 5 stars">★ '+r.rating.toFixed(1)+'</span>':r?.watchlist?icon('bookmark',19):'<span aria-hidden="true">›</span>')+'</span></button>'}).join('')+'</div>';
 }
 function searchPage(){
- main.innerHTML='<div class="search-box">'+icon('search')+'<input id="film-search" type="search" placeholder="Search title, year or director" aria-label="Search films" value="'+esc(searchQuery)+'"></div><p class="muted" id="search-count"></p><div id="search-results"></div>';
+ main.innerHTML='<form id="title-search" class="search-box">'+icon('search')+'<input id="film-search" type="search" maxlength="120" placeholder="Movie title" aria-label="Search films" value="'+esc(searchQuery)+'"><button class="secondary" type="submit">Search</button></form><p class="footnote">'+(config?'Typing filters local titles. Press Search to look up this title on TMDB.':'Offline: searching titles stored in Movio.')+'</p><p class="muted" id="search-count" role="status"></p><div id="search-results"></div>';
  renderSearchResults();
- $('#film-search').addEventListener('input',e=>{searchQuery=e.target.value;renderSearchResults();});
+ $('#film-search').addEventListener('input',e=>{searchQuery=e.target.value;remoteSearch.request?.abort();remoteSearch=freshPages();remoteSearchSubmitted=false;renderSearchResults();});
+ $('#title-search').addEventListener('submit',e=>{e.preventDefault();if(config)void runRemoteSearch();else renderSearchResults();});
 }
-function renderSearchResults(){const fs=searchFilms(searchQuery);$('#search-count').textContent=fs.length+' films in the starter catalog';$('#search-results').innerHTML=rows(fs);observeArtwork();}
+function renderSearchResults(){if(page!=='search'||!$('#search-count'))return;
+ const local=searchFilms(searchQuery,seedFilms),live=remoteSearchSubmitted?remoteSearch.rows:[],seen=new Set();
+ const fs=[...live,...local].filter(f=>{const k=f.title.toLowerCase()+'|'+f.year+'|'+f.language;if(seen.has(k))return false;seen.add(k);return true;});
+ $('#search-count').textContent=remoteSearch.error||((remoteSearch.pending?'Searching TMDB… · ':'')+(live.length?live.length+' remote titles loaded · ':'')+local.length+' local matches');
+ $('#search-results').innerHTML=(fs.length?rows(fs):'<p class="empty">No matching films.</p>')+(remoteSearchSubmitted&&remoteSearch.more&&!remoteSearch.pending?btn(remoteSearch.error?'Retry':'Load more results','more-search','secondary full'):'');observeArtwork();}
 function libraryPage(){
  const counts=['watched','watchlist','ratings'].map(t=>films.filter(f=>t==='ratings'?state.library[f.id]?.rating:state.library[f.id]?.[t]).length);
  main.innerHTML='<div class="tabs" aria-label="My movie categories">'+['watched','watchlist','ratings'].map((t,i)=>btn(['Watched','Watchlist','Ratings'][i]+' ('+counts[i]+')','library-tab',libraryTab===t?'active':'',t,'aria-pressed="'+(libraryTab===t)+'"')).join('')+'</div><div class="search-box">'+icon('search')+'<input id="library-search" type="search" placeholder="Search '+libraryTab+' movies…" aria-label="Search my movies" value="'+esc(libraryQuery)+'"></div><div id="library-list"></div>';
  renderLibraryResults();$('#library-search').addEventListener('input',e=>{libraryQuery=e.target.value;renderLibraryResults();});
 }
-function renderLibraryResults(){const fs=searchFilms(libraryQuery).filter(f=>libraryTab==='ratings'?state.library[f.id]?.rating:state.library[f.id]?.[libraryTab]).sort((a,b)=>(state.library[b.id]?.updatedAt||'').localeCompare(state.library[a.id]?.updatedAt||''));$('#library-list').innerHTML=rows(fs,{library:true});observeArtwork();}
+function renderLibraryResults(){const fs=searchFilms(libraryQuery,films).filter(f=>libraryTab==='ratings'?state.library[f.id]?.rating:state.library[f.id]?.[libraryTab]).sort((a,b)=>(state.library[b.id]?.updatedAt||'').localeCompare(state.library[a.id]?.updatedAt||''));$('#library-list').innerHTML=rows(fs,{library:true});observeArtwork();}
 function providerInFlight(id){return providerPending.has(id+'|'+state.profile.region);}
 function providerFresh(p){return p?.region===state.profile.region&&!p.error&&Date.now()-Date.parse(p.checkedAt)<15*60*1000;}
 function castSection(f){
@@ -199,7 +257,8 @@ function castSection(f){
  if(!people.length)return config&&providerInFlight(f.id)?'<p class="muted cast-loading">Checking cast…</p>':'';
  return '<div class="section-head"><h3>Cast</h3><span class="muted cast-credit">TMDB</span></div><div class="cast-strip" tabindex="0" role="list" aria-label="Cast">'+people.map(person=>{
   const photo=imageUrl(person.profile);
-  return '<div class="cast-card" role="listitem"><div class="cast-photo"><span class="cast-initial" aria-hidden="true">'+esc(person.name.trim().split(/\s+/).slice(0,2).map(v=>v[0]).join('').toUpperCase())+'</span>'+(photo?'<img class="cast-image" src="'+esc(photo)+'" alt="" loading="lazy">':'')+'</div><strong>'+esc(person.name)+'</strong><small>'+esc(person.character||'')+'</small></div>';
+  const lookup=typeof person.imdbLookup==='string'&&person.imdbLookup.startsWith('/api/cast-imdb?')?person.imdbLookup:null;
+  return '<div class="cast-card" role="listitem">'+(lookup?'<a class="cast-imdb" href="'+esc(lookup)+'" target="_blank" rel="noopener noreferrer" aria-label="Look up '+esc(person.name)+' on IMDb">':'')+'<div class="cast-photo"><span class="cast-initial" aria-hidden="true">'+esc(person.name.trim().split(/\s+/).slice(0,2).map(v=>v[0]).join('').toUpperCase())+'</span>'+(photo?'<img class="cast-image" src="'+esc(photo)+'" alt="" loading="lazy">':'')+'</div><strong>'+esc(person.name)+(lookup?' ↗':'')+'</strong><small>'+esc(person.character||'')+'</small>'+(lookup?'</a>':'')+'</div>';
  }).join('')+'</div>';
 }
 function watchSection(f){
@@ -217,12 +276,13 @@ function patchDetailsMetadata(id){
  if(page!=='details'||detailId!==id)return;
  const f=byId(id);if(!f)return;
  const heroHost=$('#detail-media'),castHost=$('#detail-cast'),whereHost=$('#detail-where');
- if(heroHost&&!activeTrailer){
-  const playable=!!providerCache[id]?.trailer,control=heroHost.querySelector('.play-trailer,.art-caption');
+ if(heroHost){
+  const playable=!!officialTrailer(providerCache[id]?.trailer),control=heroHost.querySelector('.play-trailer,.art-caption');
   if(control&&playable!==control.classList.contains('play-trailer')){
-   control.outerHTML=playable?btn(icon('play',25)+'<span>Play official trailer</span>','play','play-trailer',id):'<span class="art-caption">Check trailer below</span>';
+   control.outerHTML=playable?trailerLink(f):'<span class="art-caption">Check trailer below</span>';
   }
  }
+ if(f.source==='TMDB'){const metaEl=main.querySelector('.detail-title .meta'),dirEl=main.querySelector('.director-credit');if(metaEl)metaEl.textContent=[f.year,fmtRuntime(f.runtime),languages[f.language]||f.language].filter(Boolean).join(' · ');if(dirEl){dirEl.textContent=f.director?'Directed by '+f.director:'';dirEl.hidden=!f.director;}}
  if(castHost){castHost.innerHTML=castSection(f);castHost.hidden=!castHost.textContent.trim();}
  if(whereHost)whereHost.innerHTML=watchSection(f);
  patchScore(id);observeArtwork();patchCastImages();
@@ -231,8 +291,9 @@ function detailsPage(){
  const f=byId(detailId);if(!f){page=backPage;render();return;}
  const r=state.library[f.id]||{},reasons=detailReason.length?detailReason:rankedDeck({...blankIntent(),rewatch:true},state,{},[f],1)[0]?.reasons||[];
  const cast=castSection(f);
- main.innerHTML='<section class="detail-cover"><div id="detail-media">'+hero(f,true)+'</div><div class="detail-title"><h2>'+esc(f.title)+'</h2><p class="meta">'+esc(f.year+' · '+fmtRuntime(f.runtime)+' · '+languages[f.language])+'</p><div class="detail-genres">'+f.genres.map(g=>'<span>'+esc(g)+'</span>').join('')+'</div>'+scoreMarkup(f.id)+'<p class="meta director-credit">Directed by '+esc(f.director)+'</p></div></section><p class="synopsis detail-synopsis">'+esc(f.description)+'</p><div class="stack detail-actions">'+btn(icon('bookmark',20)+(r.watchlist?' Saved to watchlist · Remove':' Save to Watchlist'),'watchlist',r.watchlist?'secondary full':'primary full',f.id)+btn(icon('check',20)+(r.watched?' Marked watched · Undo':' Mark as watched (unrated)'),'watched','secondary full',f.id)+'</div><section id="detail-cast" class="cast-section" '+(!cast?'hidden':'')+'>'+cast+'</section>'+(reasons.length?'<section class="panel reason-box"><h3>Why Movio recommended this</h3><p>'+esc(reasons.join(' '))+'</p></section>':'')+'<section class="where" id="detail-where">'+watchSection(f)+'</section><section class="panel library-edit"><h3>Your diary</h3><form id="movie-form"><div class="field-grid"><label>Your rating<select name="rating">'+selectOptions([['','Unrated'],...Array.from({length:10},(_,i)=>[(i+1)/2,(i+1)/2+' / 5'])],r.rating??'')+'</select></label><label>Log a watch date<input name="date" type="date" max="'+new Date().toISOString().slice(0,10)+'" value=""></label></div>'+(r.watchDates?.length?'<div class="date-list">'+r.watchDates.map(d=>'<span>'+esc(d)+' '+btn('×','delete-date','text-button',d,'aria-label="Remove watch date '+esc(d)+'"')+'</span>').join('')+'</div>':'')+'<label>Private notes<textarea name="review" rows="3" maxlength="10000" placeholder="What stood out to you?">'+esc(r.review||'')+'</textarea></label><button type="submit" class="secondary full">Save diary entry</button></form><div class="section-head">'+btn(r.hidden?'Allow recommendations again':'Never recommend this film','hide','text-button',f.id)+btn(state.profile.favorites.includes(f.id)?'Remove favorite':'Add favorite','favorite','text-button',f.id)+'</div></section>';
- patchCastImages();
+ main.innerHTML='<section class="detail-cover"><div id="detail-media">'+hero(f,true)+'</div><div class="detail-title"><h2>'+esc(f.title)+'</h2><p class="meta">'+esc(f.year+' · '+fmtRuntime(f.runtime)+' · '+(languages[f.language]||f.language||'Language unknown'))+'</p><div class="detail-genres">'+f.genres.map(g=>'<span>'+esc(g)+'</span>').join('')+'</div>'+scoreMarkup(f.id)+'<p class="meta director-credit">Directed by '+esc(f.director)+'</p></div></section><p class="synopsis detail-synopsis">'+esc(f.description)+'</p><div class="stack detail-actions">'+btn(icon('bookmark',20)+(r.watchlist?' Saved to watchlist · Remove':' Save to Watchlist'),'watchlist',r.watchlist?'secondary full':'primary full',f.id)+btn(icon('check',20)+(r.watched?' Marked watched · Undo':' Mark as watched (unrated)'),'watched','secondary full',f.id)+'</div><section id="detail-cast" class="cast-section" '+(!cast?'hidden':'')+'>'+cast+'</section>'+(reasons.length?'<section class="panel reason-box"><h3>Why Movio recommended this</h3><p>'+esc(reasons.join(' '))+'</p></section>':'')+'<section class="where" id="detail-where">'+watchSection(f)+'</section><section class="panel library-edit"><h3>Your diary</h3><form id="movie-form">'+ratingMarkup(r.rating)+'<div class="field-grid date-grid"><label>Log a watch date<input name="date" type="date" max="'+new Date().toISOString().slice(0,10)+'" value=""></label></div>'+(r.watchDates?.length?'<div class="date-list">'+r.watchDates.map(d=>'<span>'+esc(d)+' '+btn('×','delete-date','text-button',d,'aria-label="Remove watch date '+esc(d)+'"')+'</span>').join('')+'</div>':'')+'<label>Private notes<textarea name="review" rows="3" maxlength="10000" placeholder="What stood out to you?">'+esc(r.review||'')+'</textarea></label><button type="submit" class="secondary full">Save diary entry</button></form><div class="section-head">'+btn(r.hidden?'Allow recommendations again':'Never recommend this film','hide','text-button',f.id)+btn(state.profile.favorites.includes(f.id)?'Remove favorite':'Add favorite','favorite','text-button',f.id)+'</div></section>';
+ const own=document.createElement('details');own.className='local-preview-editor';own.innerHTML='<summary>Your own preview clip</summary><p>Choose a video you have permission to use. It plays on this film’s card in this tab only and never uploads.</p><label>Choose local preview<input id="own-preview" type="file" accept="video/mp4,video/webm,video/quicktime,video/ogg"></label>'+(ownPreview(f.id)?btn('View in feed','preview-in-feed','secondary',f.id)+btn('Remove local preview','remove-preview','text-button',f.id):'');main.append(own);
+ disposeRating=connectRating($('#rating-slider'));patchCastImages();
 }
 function profilePrefs(title,field,opts,p){
  const expanded=profileExpanded.has(field);const shown=expanded?opts:opts.filter(([id])=>p[field].includes(id));
@@ -241,16 +302,16 @@ function profilePrefs(title,field,opts,p){
 function profilePage(){
  const p=state.profile, rowsCount=Object.values(state.library).filter(x=>x.watched).length,ratings=Object.values(state.library).filter(x=>x.rating).length;
  const favoriteFilms=p.favorites.map(byId).filter(Boolean);
- main.innerHTML='<div class="profile-head"><div class="avatar">'+esc((p.name||'G').slice(0,1).toUpperCase())+'</div><div><strong>'+esc(p.name||'Guest viewer')+'</strong><p class="muted">'+rowsCount+' watched · '+ratings+' rated · Stored on this device</p></div>'+btn(profileEditing?'Done':'Edit Profile','edit-profile','secondary small')+'</div>'+
+ main.innerHTML='<div id="movio-account"></div><div class="profile-head"><div class="avatar">'+esc((p.name||'G').slice(0,1).toUpperCase())+'</div><div><strong>'+esc(p.name||'Guest viewer')+'</strong><p class="muted">'+rowsCount+' watched · '+ratings+' rated · '+(accounts.accountMode?'Account library':'Stored on this device')+'</p></div>'+btn(profileEditing?'Done':'Edit Profile','edit-profile','secondary small')+'</div>'+
  (profileEditing?'<form id="profile-form" class="panel"><div class="field-grid"><label>Name<input name="name" maxlength="40" value="'+esc(p.name)+'" placeholder="Guest viewer"></label><label>Watch region<select name="region">'+selectOptions(Object.entries(countries),p.region)+'</select></label></div><button class="primary full" type="submit">Save profile</button></form>':'<p class="footnote">Watching region: '+esc(countries[p.region]||p.region)+'</p>')+
  [['Favorite Genres','genres',genres.map(x=>[x,x])],['Story Styles','traits',traits.map(x=>[x,x])],['Preferred Languages','languages',Object.entries(languages)],['Avoid / Disliked Genres','avoid',genres.map(x=>[x,x])]].map(([title,field,opts])=>profilePrefs(title,field,opts,p)).join('')+
- '<section class="profile-section"><div class="section-head"><h3>Favorite Films</h3>'+btn('Find a film','nav','text-button','search')+'</div>'+(favoriteFilms.length?'<div class="favorite-strip">'+favoriteFilms.map(f=>'<button type="button" data-action="details" data-id="'+f.id+'" class="favorite-card">'+poster(f)+'<strong>'+esc(f.title)+'</strong><span>'+f.year+'</span></button>').join('')+'</div>':'<p class="muted">Add a favorite from any film’s details to shape your recommendations.</p>')+'</section><button class="panel import-link" type="button" data-action="import">'+icon('file',28)+'<span><strong>Letterboxd import</strong><small>Import history from your own ZIP or CSV</small></span><span aria-hidden="true">›</span></button><section class="profile-section"><h3>Import history</h3>'+(state.imports.length?state.imports.slice().reverse().map(b=>'<div class="import-row"><div><strong>'+esc(new Date(b.at).toLocaleDateString())+'</strong><span>'+b.imported+' records '+(b.undone?'· Undo completed':'imported')+'</span></div>'+(b.undone?'':btn('Undo batch','undo-import','text-button',b.id))+'</div>').join(''):'<p class="muted">No imports yet.</p>')+'</section><section class="panel privacy"><h3>Your data stays yours</h3><p class="muted">Guest mode uses browser storage, not an account or cloud sync. Ratings, notes and imported files are never sent to a server. Clearing browser data removes them.</p><div class="stack">'+btn('Export my data','export','secondary full')+btn('Delete all local data','delete-data','text-button danger')+'</div></section><section class="credits"><h3>About this pilot</h3><p>Movio uses a small hand-curated catalog. The runtime may vary by edition. '+(config?'TMDB provider access is configured.':'No metadata API connected; artwork, trailers and current offers are unavailable. You can still use every local feature.')+'</p><p>'+(config?'<img class="tmdb-attribution-mark" src="tmdb-attribution.svg" alt="TMDB" width="92"><br>This product uses the TMDB API but is not endorsed or certified by TMDB. ':'TMDB is the optional metadata provider. ')+'Offer data, when checked, is powered by JustWatch. '+link('TMDB','https://www.themoviedb.org')+' · '+link('Letterboxd export','https://letterboxd.com/user/exportdata/')+'</p></section>';
+ '<section class="profile-section"><div class="section-head"><h3>Favorite Films</h3>'+btn('Find a film','nav','text-button','search')+'</div>'+(favoriteFilms.length?'<div class="favorite-strip">'+favoriteFilms.map(f=>'<button type="button" data-action="details" data-id="'+f.id+'" class="favorite-card">'+poster(f)+'<strong>'+esc(f.title)+'</strong><span>'+f.year+'</span></button>').join('')+'</div>':'<p class="muted">Add a favorite from any film’s details to shape your recommendations.</p>')+'</section><button class="panel import-link" type="button" data-action="import">'+icon('file',28)+'<span><strong>Letterboxd import</strong><small>Import history from your own ZIP or CSV</small></span><span aria-hidden="true">›</span></button><section class="profile-section"><h3>Import history</h3>'+(state.imports.length?state.imports.slice().reverse().map(b=>'<div class="import-row"><div><strong>'+esc(new Date(b.at).toLocaleDateString())+'</strong><span>'+b.imported+' records '+(b.undone?'· Undo completed':'imported')+'</span></div>'+(b.undone?'':btn('Undo batch','undo-import','text-button',b.id))+'</div>').join(''):'<p class="muted">No imports yet.</p>')+'</section><section class="panel privacy"><h3>Your data stays yours</h3><p class="muted">'+(accounts.accountMode?'Account mode syncs saved ratings, notes, preferences and import history to your private account. Original import files are not uploaded.':'Guest mode stores your library only in this browser. Clearing browser data removes the guest library.')+'</p><div class="stack">'+btn('Export my data','export','secondary full')+(accounts.accountMode?'':btn('Restore a Movio JSON backup','restore-backup','secondary full')+'<input id="movio-backup-file" type="file" accept="application/json,.json" hidden>'+btn('Delete all local data','delete-data','text-button danger'))+'</div></section><section class="credits"><h3>About this pilot</h3><p>Movio includes an offline starter selection. The runtime may vary by edition. '+(config?'Online discovery and movie-title search use the TMDB catalog.':'No metadata API connected; artwork, trailers and current offers are unavailable. You can still use every local feature.')+'</p><p>'+(config?'<img class="tmdb-attribution-mark" src="tmdb-attribution.svg" alt="TMDB" width="92"><br>This product uses the TMDB API but is not endorsed or certified by TMDB. ':'TMDB is the optional metadata provider. ')+'Offer data, when checked, is powered by JustWatch. '+link('TMDB','https://www.themoviedb.org')+' · '+link('Letterboxd export','https://letterboxd.com/user/exportdata/')+'</p></section>';
 }
 function currentPlan(){return importPreview?importPlan(importPreview,state,films):[];}
 function importPage(){
  const plan=currentPlan(),counts=Object.fromEntries(['ready','unmatched','duplicate','conflict','skipped'].map(k=>[k,plan.filter(x=>x.status===k).length]));
  const distinct=new Set(plan.filter(x=>x.status==='ready'||x.status==='conflict').map(x=>x.match)).size;
- let content='<h2 class="page-title">Import from Letterboxd</h2><p class="muted">Bring your watched films, ratings and diary into Movio. Files are parsed in this browser and never uploaded.</p><form id="import-form"><label class="upload-box" for="import-file">'+icon('file',32)+'<span><strong>'+esc(importFileName||'Choose your export')+'</strong><small>Letterboxd ZIP or CSV · up to 12 MB</small><small class="choose-file">'+(selectedImportFile?'Choose another file':'Browse files')+'</small></span><input id="import-file" name="file" type="file" accept=".zip,.csv"></label><label class="csv-category">CSV category (if filename is custom)<select id="csv-kind" name="kind">'+selectOptions([['','Detect by filename'],...['watched','ratings','diary','reviews','watchlist'].map(x=>[x,x])],'')+'</select></label><label class="toggle-row"><input type="checkbox" id="notes-opt-in" '+(includeNotes?'checked':'')+'> Include private reviews & diary notes</label><p class="footnote">Off by default. Notes stay local; review analysis is not included in this pilot.</p><button class="secondary full" type="submit" '+(importBusy?'disabled':'')+'>'+ (importBusy?'Reading file…':'Preview import')+'</button></form>';
+ let content='<h2 class="page-title">Import from Letterboxd</h2><p class="muted">Bring your watched films, ratings and diary into Movio. Files are parsed in this browser and never uploaded.</p><form id="import-form"><label class="upload-box" for="import-file">'+icon('file',32)+'<span><strong>'+esc(importFileName||'Choose your export')+'</strong><small>Letterboxd ZIP or CSV · up to 12 MB</small><small class="choose-file">'+(selectedImportFile?'Choose another file':'Browse files')+'</small></span><input id="import-file" name="file" type="file" accept=".zip,.csv"></label><label class="csv-category">CSV category (if filename is custom)<select id="csv-kind" name="kind">'+selectOptions([['','Detect by filename'],...['watched','ratings','diary','reviews','watchlist'].map(x=>[x,x])],'')+'</select></label><label class="toggle-row"><input type="checkbox" id="notes-opt-in" '+(includeNotes?'checked':'')+'> Include private reviews & diary notes</label><p class="footnote">Off by default. '+(accounts.accountMode?'Imported notes sync to your account.':'Guest notes stay local.')+'</p><button class="secondary full" type="submit" '+(importBusy?'disabled':'')+'>'+ (importBusy?'Reading file…':'Preview import')+'</button></form>';
  if(importError)content+='<div role="alert" class="notice">'+esc(importError)+'</div>';
  if(importSummary)content+='<section class="panel"><h3>Import complete</h3><p>'+importSummary.imported+' records imported · '+importSummary.duplicates+' duplicates skipped · '+importSummary.unmatched+' unmatched · '+importSummary.conflicts+' conflicts kept · '+importSummary.skipped+' skipped</p>'+btn('Open My Movies','nav','primary full','library')+'</section>';
  if(importPreview){
@@ -260,13 +321,15 @@ function importPage(){
 }
 let selectedImportFile=null;
 function render({scroll=false,enter=false}={}){
- cancelSwipe();main.dataset.page=page;main.parentElement.dataset.page=page;headerRender();({discover,search:searchPage,library:libraryPage,details:detailsPage,profile:profilePage,import:importPage})[page]();
+ const retainFeedFocus=page==='discover'&&!!document.activeElement?.closest('.reel-card');
+ refreshFilmIndex();cancelSwipe();main.dataset.page=page;main.parentElement.dataset.page=page;headerRender();({discover,search:searchPage,library:libraryPage,details:detailsPage,profile:profilePage,import:importPage})[page]();
+ if(page==='profile')mountAccount($('#movio-account'),accounts);
  if(!storageOK){const b=document.createElement('p');b.className='notice';b.textContent='Browser storage unavailable. Your changes may be lost when you close the page.';main.prepend(b);}
- observeArtwork();if(scroll)window.scrollTo({top:0,behavior:'instant'});if(enter)enterView(main);
+ observeArtwork();if(retainFeedFocus)$('#swipe-card')?.focus({preventScroll:true});if(scroll)window.scrollTo({top:0,behavior:'instant'});if(enter&&page!=='discover')enterView(main);
 }
-function goto(p){page=p;filterOpen=false;activeTrailer=false;render({scroll:true,enter:true});}
-function openDetails(id,play=false){const f=byId(id);if(!f)return;backPage=page==='details'?backPage:page;detailReason=currentPick?.film.id===id?currentPick.reasons:[];detailId=id;activeTrailer=play;page='details';render({scroll:true,enter:true});if(config)loadProvider(id,{auto:true});}
-function resetSession(){session={passed:[],taken:[],interested:[]};lastSwipe=null;}
+function goto(p){page=p;filterOpen=false;render({scroll:true,enter:true});}
+function openDetails(id){const f=byId(id);if(!f)return;backPage=page==='details'?backPage:page;detailReason=currentPick?.film.id===id?currentPick.reasons:[];detailId=id;page='details';render({scroll:true,enter:true});if(config)loadProvider(id,{auto:true});}
+function resetSession(){session={passed:[],taken:[],interested:[]};lastSwipe=null;undoHistory=[];spotlightId=null;feedAnchorId=null;nextReelId=null;}
 function changeIntent(){resetSession();render();}
 function updateFilm(id,patch){updateLibrary(state,id,patch);save();}
 async function loadProvider(id,{auto=false}={}){
@@ -274,13 +337,15 @@ async function loadProvider(id,{auto=false}={}){
  const region=state.profile.region,key=id+'|'+region;
  if(providerPending.has(key)||auto&&providerFresh(providerCache[id]))return;
  providerPending.add(key);patchDetailsMetadata(id);
- try{const response=await fetch('./api/movie?id='+encodeURIComponent(id)+'&region='+encodeURIComponent(region),{cache:'no-store'});if(!response.ok)throw Error('Provider unavailable. Try again later.');const data=await response.json();if(state.profile.region===region)providerCache[id]=data;}
+ try{const response=await fetch('./api/movie?id='+encodeURIComponent(id)+'&region='+encodeURIComponent(region),{cache:'no-store'});if(!response.ok)throw Error('Provider unavailable. Try again later.');const data=await response.json();if(state.profile.region===region){providerCache[id]=data;if(data.film)refreshFilmIndex();}}
  catch(e){if(state.profile.region===region)providerCache[id]={error:'Could not verify current trailer or availability.',region};}
  finally{providerPending.delete(key);}
- if(state.profile.region===region){artNodes(id).forEach(patchArt);patchScore(id);patchDetailsMetadata(id);}
+ if(state.profile.region===region){artNodes(id).forEach(patchArt);patchScore(id);patchDetailsMetadata(id);refreshReelTrailer(id);}
 }
 function act(action,id){
  switch(action){
+ case 'more-discover':void loadBrowse(true);return;
+ case 'more-search':void runRemoteSearch(true);return;
  case 'nav':goto(id);return;
  case 'back':goto(page==='import'?'profile':backPage);return;
  case 'filters':filterOpen=!filterOpen;render();return;
@@ -294,10 +359,12 @@ function act(action,id){
  case 'clear-intent':intent=blankIntent();query='';changeIntent();return;
  case 'restart':resetSession();render();return;
  case 'details':openDetails(id);return;
- case 'details-play':openDetails(id,true);return;
- case 'play':activeTrailer=!activeTrailer;render();return;
- case 'pass':case 'interested':animateChoice(action,id);return;
- case 'undo':if(lastSwipe){session=lastSwipe;lastSwipe=null;render();showToast('Last choice undone.');}return;
+ case 'pass':reel?.next();return;
+ case 'interested':finishChoice('interested',id);return;
+ case 'reel-save':{const saved=!state.library[id]?.watchlist;updateFilm(id,{watchlist:saved});const b=main.querySelector('[data-action="reel-save"]');if(b){b.setAttribute('aria-pressed',String(saved));b.setAttribute('aria-label',saved?'Remove from watchlist':'Save to Watchlist');b.querySelector('span').textContent=saved?'Saved':'Save';}showToast(saved?'Saved to watchlist.':'Removed from watchlist.');return;}
+ case 'preview-in-feed':if(ownPreview(id)){spotlightId=id;goto('discover');}return;
+ case 'remove-preview':forgetPreview(id);render();showToast('Local preview removed.');return;
+ case 'undo':undoChoice();return;
  case 'library-tab':libraryTab=id;libraryQuery='';render();return;
  case 'watchlist':updateFilm(id,{watchlist:!state.library[id]?.watchlist});render();showToast(state.library[id].watchlist?'Saved to watchlist.':'Removed from watchlist.');return;
  case 'watched':{let row=state.library[id];if(row?.watched){if(!confirm('Remove watched status, rating and watch dates? Private notes and watchlist will remain.'))return;updateFilm(id,{watched:false,rating:null,watchDates:[]});}else updateFilm(id,{watched:true});render();return;}
@@ -309,32 +376,52 @@ function act(action,id){
  case 'profile-chip':{let [field,value]=id.split('|');let p=state.profile;p[field]=p[field].includes(value)?p[field].filter(x=>x!==value):[...p[field],value];save();render();return;}
  case 'provider':loadProvider(id);return;
  case 'import':importSummary=null;importPreview=null;importEntries=null;importFileName='';importError='';selectedImportFile=null;includeNotes=false;goto('import');return;
- case 'confirm-import':{if(!importPreview)return;const overwrite=!!$('#overwrite')?.checked;if(overwrite&&!confirm('Replace conflicting local ratings or notes?'))return;const next=structuredClone(state);const summary=commitImport(importPreview,next,films,{overwrite});try{localStorage.setItem(KEY,JSON.stringify(next));storageOK=true;state=next;importSummary=summary;}catch{importError='Browser storage is full or unavailable. No imported records were saved; try a smaller export.';render();return;}importPreview=null;importEntries=null;selectedImportFile=null;importFileName='';render();showToast(importSummary.imported+' records imported.');return;}
+ case 'confirm-import':{if(!importPreview)return;const overwrite=!!$('#overwrite')?.checked;if(overwrite&&!confirm('Replace conflicting local ratings or notes?'))return;const next=structuredClone(state);const summary=commitImport(importPreview,next,films,{overwrite});try{persist(next);storageOK=true;state=next;importSummary=summary;}catch{importError='Browser storage is full or unavailable. No imported records were saved; try a smaller export.';render();return;}importPreview=null;importEntries=null;selectedImportFile=null;importFileName='';render();showToast(importSummary.imported+' records imported.');return;}
  case 'undo-import':if(confirm('Undo this import? Any later edits will be kept.')){let out=undoBatch(state,id);save();render();showToast(out.restored+' restored; '+out.preserved+' later edits kept.');}return;
  case 'export':{const json=JSON.stringify(state,null,2);if(!document.dispatchEvent(new CustomEvent('movio:export',{cancelable:true,detail:json})))return;const blob=new Blob([json],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='movio-local-data.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);return;}
- case 'delete-data':if(confirm('Delete all Movio ratings, preferences, imports and diary notes on this device? This cannot be undone.')){state=initialState();resetSession();save();importEntries=null;selectedImportFile=null;importPreview=null;render();showToast('Local data deleted.');}return;
+ case 'restore-backup':if(!accounts.accountMode)$('#movio-backup-file')?.click();return;
+ case 'delete-data':if(accounts.accountMode)return;if(confirm('Delete all Movio ratings, preferences, imports and diary notes on this device? This cannot be undone.')){forgetAllPreviews();resetRemoteContext();state=initialState();resetSession();save();importEntries=null;selectedImportFile=null;importPreview=null;render();showToast('Local data deleted.');}return;
  }
 }
-document.addEventListener('click',e=>{const b=e.target.closest('[data-action]');if(b&&!b.disabled)act(b.dataset.action,b.dataset.id);});
-document.addEventListener('change',e=>{
+document.addEventListener('click',e=>{const accountButton=e.target.closest('[data-movio-account]');if(accountButton&&!accountButton.disabled){if(accountButton.dataset.movioAccount.startsWith('mode-'))accounts.emailInput=String($('#account-email')?.value||'').slice(0,254);accountAction(accounts,accountButton.dataset.movioAccount).catch(()=>showToast('Account action could not finish. Try again.'));return;}const b=e.target.closest('[data-action]');if(b&&!b.disabled)act(b.dataset.action,b.dataset.id);});
+document.addEventListener('change',async e=>{
  const el=e.target;
+ if(el.id==='own-preview'){
+  const file=el.files?.[0];if(!file)return;try{supplyPreview(detailId,file);render();showToast('Local preview attached for this tab.');}catch(err){showToast(err.message);}return;
+ }
+ if(el.id==='movio-backup-file'){
+  const file=el.files[0],operation=accountGeneration;el.value='';if(!file||accounts.accountMode)return;
+  try{
+   if(file.size>4*1024*1024)throw Error('Use a Movio JSON export smaller than 4 MB.');
+   const restored=parseBackup(await file.text());if(accountGeneration!==operation||accounts.accountMode)return;
+   const count=Object.keys(restored.library).length;
+   if(!confirm('Replace this browser’s guest library with this backup ('+count+' movie records)? Export your current guest data first if you want to keep both. Nothing is uploaded.'))return;
+   persist(restored);forgetAllPreviews();resetRemoteContext();state=restored;resetSession();importPreview=null;importEntries=null;selectedImportFile=null;render();showToast('Restored to this browser. No cloud data changed.');
+  }catch(err){showToast(err.message||'Could not restore backup. Current data was kept.');}return;
+ }
  if(el.id==='import-file'){selectedImportFile=el.files[0]||null;if(selectedImportFile)importFileName=selectedImportFile.name;importEntries=null;importPreview=null;importSummary=null;importError='';const strong=el.parentElement.querySelector('strong');strong.textContent=importFileName||'Choose your export';el.parentElement.querySelector('.choose-file').textContent=selectedImportFile?'Choose another file':'Browse files';}
  else if(el.id==='notes-opt-in'){includeNotes=el.checked;if(importEntries){try{importPreview=previewImport(importEntries,films,{includeNotes});}catch(err){importError=err.message;}render();}}
  else if(el.hasAttribute('data-match')){importPreview.rows[Number(el.dataset.match)].match=el.value||null;render();}
  else if(el.hasAttribute('data-skip')){importPreview.rows[Number(el.dataset.skip)].skip=el.checked;render();}
 });
 document.addEventListener('submit',async e=>{
- e.preventDefault();const form=e.target,fd=new FormData(form);
+ e.preventDefault();const form=e.target;
+ if(form.id==='movio-auth-form'){await accountSubmit(accounts,form,e.submitter?.value||accounts.authMode).catch(()=>showToast('Account action could not finish. Try again.'));return;}
+ const fd=new FormData(form);
  if(form.id==='mood-form'){query=String(fd.get('mood')).trim();intent=parseIntent(query);filterOpen=false;changeIntent();}
  else if(form.id==='filter-form'){if(intent.needsReview&&!confirm('Continue using only the supported filters shown? Unverified criteria will not be applied.'))return;if(intent.needsReview)query='';const max=fd.get('max'),min=fd.get('min');intent={max:max?Number(max):null,min:min?Number(min):null,inclusive:fd.get('inclusive')==='yes',minInclusive:fd.get('min-inclusive')==='yes',genres:fd.getAll('genres'),exclude:fd.getAll('exclude'),languages:fd.getAll('languages'),traits:fd.getAll('traits'),rewatch:fd.has('rewatch'),warnings:[]};if(intent.max!==null&&intent.min!==null&&intent.min>intent.max)intent.warnings.push("Minimum exceeds maximum; no film can satisfy both.");filterOpen=false;changeIntent();}
- else if(form.id==='movie-form'){const prev=state.library[detailId],rating=fd.get('rating')?Number(fd.get('rating')):null,date=String(fd.get('date')||'');const watchDates=[...new Set([...(prev?.watchDates||[]),...(date?[date]:[])])].sort();updateFilm(detailId,{rating,watchDates,review:String(fd.get('review')||'')});render();showToast('Diary saved.');}
+ else if(form.id==='movie-form'){const prev=state.library[detailId],rating=Number(fd.get('rating'))||null,date=String(fd.get('date')||'');const watchDates=[...new Set([...(prev?.watchDates||[]),...(date?[date]:[])])].sort();updateFilm(detailId,{rating,watchDates,review:String(fd.get('review')||'')});render();showToast('Diary saved.');}
  else if(form.id==='profile-form'){const region=String(fd.get('region'));if(!countries[region])return;state.profile.name=String(fd.get('name')).trim().slice(0,40);state.profile.region=region;save();profileEditing=false;render();}
  else if(form.id==='import-form'){
   if(!selectedImportFile){importError='Choose a file first.';render();return;}
-  importBusy=true;importError='';importPreview=null;importSummary=null;const category=String(fd.get('kind')||'');render();
-  try{importEntries=await readExport(selectedImportFile,category||undefined);importPreview=previewImport(importEntries,films,{includeNotes});}catch(err){importEntries=null;importError=err.message;}importBusy=false;render();
+  const operation=accountGeneration;importBusy=true;importError='';importPreview=null;importSummary=null;const category=String(fd.get('kind')||'');render();
+  try{const entries=await readExport(selectedImportFile,category||undefined);if(operation!==accountGeneration)return;importEntries=entries;importPreview=previewImport(importEntries,films,{includeNotes});}catch(err){if(operation!==accountGeneration)return;importEntries=null;importError=err.message;}importBusy=false;render();
  }
 });
+let lastCloudCheck=0;
+function refreshCloudIfSafe(){if(document.visibilityState!=='visible'||!accounts.accountMode||accounts.dirty||accounts.busy||!['profile','library'].includes(page)||profileEditing||document.activeElement?.matches('input,select,textarea')||Date.now()-lastCloudCheck<30000)return;lastCloudCheck=Date.now();accounts.refresh().catch(()=>{});}
+window.addEventListener('focus',refreshCloudIfSafe);document.addEventListener('visibilitychange',refreshCloudIfSafe);setInterval(refreshCloudIfSafe,60000);
+window.addEventListener('beforeunload',e=>{if(accounts.dirty){e.preventDefault();e.returnValue='';}});
 installPressFeedback();render();
-fetch('./api/config',{cache:'no-store'}).then(r=>r.ok?r.json():{}).then(d=>{config=d.tmdb===true;if(page==='details'){patchDetailsMetadata(detailId);loadProvider(detailId,{auto:true});}else if(page==='profile')render();else observeArtwork();}).catch(()=>{});
+fetch('./api/config',{cache:'no-store'}).then(r=>r.ok?r.json():{}).then(d=>{accounts.setup(d.account).then(()=>{if(accounts.didReceiveCallback&&!accounts.accountMode&&page!=='profile')goto('profile');}).catch(()=>showToast('Sign-in is unavailable. Guest mode still works.'));config=d.tmdb===true;if(config)void loadBrowse();if(page==='details'){patchDetailsMetadata(detailId);loadProvider(detailId,{auto:true});}else if(page==='profile')render();else {observeArtwork();if(page==='discover'&&currentPick&&!filterOpen&&config){loadProvider(currentPick.film.id,{auto:true});scheduleNext(currentPick.film.id,nextReelId);}}}).catch(()=>{});
 if(!document.documentElement.hasAttribute('data-apk')&&'serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});

@@ -38,8 +38,8 @@ export function isEligible(f,intent,state,session={}){
  let row=state.library[f.id];
  if(row?.hidden||session.passed?.includes(f.id)||session.taken?.includes(f.id))return false;
  if(row?.watched&&!intent.rewatch)return false;
- if(intent.max!==null&&(!Number.isFinite(f.runtime)||(intent.inclusive?f.runtime>intent.max:f.runtime>=intent.max)))return false;
- if(intent.min!==null&&(!Number.isFinite(f.runtime)||(intent.minInclusive?f.runtime<intent.min:f.runtime<=intent.min)))return false;
+ if(intent.max!==null&&(Number.isFinite(f.runtime)?(intent.inclusive?f.runtime>intent.max:f.runtime>=intent.max):!(Number.isFinite(f.runtimeMax)&&(intent.inclusive?f.runtimeMax<=intent.max:f.runtimeMax<intent.max))))return false;
+ if(intent.min!==null&&(Number.isFinite(f.runtime)?(intent.minInclusive?f.runtime<intent.min:f.runtime<=intent.min):!(Number.isFinite(f.runtimeMin)&&(intent.minInclusive?f.runtimeMin>=intent.min:f.runtimeMin>intent.min))))return false;
  if(intent.languages.length&&!intent.languages.includes(f.language))return false;
  if(intent.genres.length&&!setOverlap(f.genres,intent.genres))return false;
  if(setOverlap(f.genres,[...intent.exclude,...(state.profile.avoid||[])]))return false;
@@ -63,11 +63,11 @@ export function rankedDeck(intent,state,session={},catalog=films,limit=3){
    if(soft.length)reasons.push("Matches your "+soft.join(" and ").toLowerCase()+" mood.");
    if(nearest?.score>=.25)reasons.push(profile.favorites.includes(nearest.film.id)?"Shares traits with your favorite "+nearest.film.title+".":"Shares traits with "+nearest.film.title+", which you rated "+state.library[nearest.film.id].rating+"★.");
    if(prefs.length)reasons.push("Fits your preference for "+prefs.slice(0,3).join(", ")+".");
-   const hard=[...(intent.max!==null||intent.min!==null?[f.runtime+" minutes"]:[]),...(intent.languages.length?[languages[f.language]||f.language]:[]),...f.genres.filter(g=>intent.genres.includes(g))];
+   const hard=[...(intent.max!==null||intent.min!==null?[Number.isFinite(f.runtime)?f.runtime+" minutes":"the requested runtime range"]:[]),...(intent.languages.length?[languages[f.language]||f.language]:[]),...f.genres.filter(g=>intent.genres.includes(g))];
    if(hard.length)reasons.push("Fits your filters: "+hard.join(" · ")+".");
-   if(!reasons.length)reasons.push("An unseen "+f.genres[0].toLowerCase()+" from the starter catalog. Rate a favorite to personalize this.");
+   if(!reasons.length)reasons.push("An unseen "+(f.genres[0]?.toLowerCase()||"film")+" from "+(f.source==="TMDB"?"TMDB":"the starter catalog")+". Rate a favorite to personalize this.");
    return {film:f,score,reasons:reasons.slice(0,2)}
- }).sort((a,b)=>b.score-a.score||a.film.id.localeCompare(b.film.id));
+ }).sort((a,b)=>b.score-a.score||Number(b.film.source==="TMDB")-Number(a.film.source==="TMDB")||(a.film.source==="TMDB"&&b.film.source==="TMDB"?0:a.film.id.localeCompare(b.film.id)));
  const picks=[];
  while(candidates.length&&picks.length<limit){
    let bestIndex=0,best=-Infinity;

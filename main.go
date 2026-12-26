@@ -29,15 +29,17 @@ import (
 //go:embed public/* catalog-data.json
 var assets embed.FS
 
-const policy = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https://image.tmdb.org; connect-src 'self'; frame-src https://www.youtube-nocookie.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
+const policy = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https://image.tmdb.org; media-src 'self' blob:; connect-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
 const tmdbBase = "https://api.themoviedb.org/3/"
 
 var imgPath = regexp.MustCompile(`(?i)^/[a-z0-9_.-]+\.(jpg|jpeg|png|webp)$`)
 var trailerKey = regexp.MustCompile(`^[A-Za-z0-9_-]{11}$`)
 var staticTypes = map[string]string{
+	"/reel.mjs":    "application/javascript; charset=utf-8",
+	"/account.mjs": "application/javascript; charset=utf-8", "/auth-client.mjs": "application/javascript; charset=utf-8",
 	"/index.html": "text/html; charset=utf-8", "/app.mjs": "application/javascript; charset=utf-8",
 	"/motion.mjs": "application/javascript; charset=utf-8", "/catalog.mjs": "application/javascript; charset=utf-8",
-	"/engine.mjs": "application/javascript; charset=utf-8", "/importer.mjs": "application/javascript; charset=utf-8",
+	"/remote-catalog.mjs": "application/javascript; charset=utf-8", "/engine.mjs": "application/javascript; charset=utf-8", "/importer.mjs": "application/javascript; charset=utf-8",
 	"/style.css": "text/css; charset=utf-8", "/icon.svg": "image/svg+xml",
 	"/tmdb-attribution.svg": "image/svg+xml", "/manifest.webmanifest": "application/manifest+json", "/sw.js": "application/javascript; charset=utf-8",
 }
@@ -51,6 +53,8 @@ type film struct {
 	Aliases  []string
 }
 type searchFilm struct {
+	Overview      string  `json:"overview"`
+	GenreIDs      []int   `json:"genre_ids"`
 	ID            int64   `json:"id"`
 	Adult         bool    `json:"adult"`
 	Title         string  `json:"title"`
@@ -63,6 +67,7 @@ type searchFilm struct {
 	Backdrop      string  `json:"backdrop_path"`
 }
 type searchResults struct {
+	Page       int          `json:"page"`
 	Results    []searchFilm `json:"results"`
 	TotalPages int          `json:"total_pages"`
 }
@@ -109,9 +114,11 @@ type scoreRecord struct {
 	Count int     `json:"count"`
 }
 type castRecord struct {
-	Name      string  `json:"name"`
-	Character string  `json:"character"`
-	Profile   *string `json:"profile"`
+	PersonID   int64   `json:"-"`
+	IMDbLookup string  `json:"imdbLookup"`
+	Name       string  `json:"name"`
+	Character  string  `json:"character"`
+	Profile    *string `json:"profile"`
 }
 
 func realScore(value float64, count int) *scoreRecord {
@@ -122,10 +129,29 @@ func realScore(value float64, count int) *scoreRecord {
 }
 
 type upstreamMovie struct {
+	Title         string `json:"title"`
+	Adult         *bool  `json:"adult"`
+	OriginalTitle string `json:"original_title"`
+	Language      string `json:"original_language"`
+	Date          string `json:"release_date"`
+	Overview      string `json:"overview"`
+	Runtime       int    `json:"runtime"`
+	Genres        []struct {
+		ID   int
+		Name string
+	} `json:"genres"`
+	ReleaseDates struct {
+		Results []struct {
+			Dates []struct {
+				Date string `json:"release_date"`
+			} `json:"release_dates"`
+		}
+	} `json:"release_dates"`
 	VoteAverage float64 `json:"vote_average"`
 	VoteCount   int     `json:"vote_count"`
 	Credits     struct {
-		Cast []upstreamCast `json:"cast"`
+		Cast []upstreamCast               `json:"cast"`
+		Crew []struct{ Name, Job string } `json:"crew"`
 	} `json:"credits"`
 	ID       int64  `json:"id"`
 	Poster   string `json:"poster_path"`
@@ -147,6 +173,7 @@ type offer struct {
 	Kind string `json:"kind"`
 }
 type movieRecord struct {
+	Film      *catalogFilm `json:"film,omitempty"`
 	Score     *scoreRecord `json:"score"`
 	Cast      []castRecord `json:"cast"`
 	Region    string       `json:"region"`
@@ -160,10 +187,6 @@ type movieRecord struct {
 type matchEntry struct {
 	at    time.Time
 	value *searchFilm
-}
-type detailsEntry struct {
-	at    time.Time
-	value movieRecord
 }
 type matchFlight struct {
 	done   chan struct{}
@@ -180,12 +203,12 @@ type settings struct {
 	pins                  map[string]int64 // internal fixture override; production uses reviewed pins
 }
 type app struct {
+	remote       remoteStore
 	cfg          settings
 	films        map[string]film
 	regions      map[string]bool
 	mu           sync.Mutex
 	matches      map[string]matchEntry
-	details      map[string]detailsEntry
 	flights      map[string]*matchFlight
 	rates        map[string]rateEntry
 	globalRate   rateEntry
@@ -211,7 +234,7 @@ func newApp(cfg settings) *app {
 	if err != nil || json.Unmarshal(raw, &c) != nil {
 		panic("invalid embedded catalog")
 	}
-	a := &app{cfg: cfg, films: make(map[string]film), regions: make(map[string]bool), matches: make(map[string]matchEntry), details: make(map[string]detailsEntry), flights: make(map[string]*matchFlight), rates: make(map[string]rateEntry), slots: make(chan struct{}, 5)}
+	a := &app{remote: newRemoteStore(), cfg: cfg, films: make(map[string]film), regions: make(map[string]bool), matches: make(map[string]matchEntry), flights: make(map[string]*matchFlight), rates: make(map[string]rateEntry), slots: make(chan struct{}, 5)}
 	for _, f := range c.Films {
 		a.films[f.ID] = f
 	}
@@ -222,7 +245,7 @@ func newApp(cfg settings) *app {
 }
 func jsonResponse(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Cache-Control", "private, no-store")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(value)
 }
@@ -300,11 +323,16 @@ func (a *app) verifyMovieID(ctx context.Context, f film, id int64) (*searchFilm,
 	if id <= 0 {
 		return nil, nil
 	}
-	var record verificationMovie
-	err := a.upstream(ctx, "movie/"+strconv.FormatInt(id, 10)+"?append_to_response=credits%2Crelease_dates", &record)
+	d, err := a.rawMovie(ctx, id)
+	if errors.Is(err, errUnverified) {
+		return nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}
+	record := verificationMovie{searchFilm: d.summary()}
+	record.Credits.Crew = d.Credits.Crew
+	record.ReleaseDates = d.ReleaseDates
 	if record.ID != id || !sameIdentity(f, record.searchFilm) || !verifiedYear(f, record) || !verifiedDirector(f, record) {
 		return nil, nil
 	}
@@ -505,7 +533,7 @@ func shortName(s string) string {
 func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
-	w.Header().Set("Content-Security-Policy", policy)
+	w.Header().Set("Content-Security-Policy", cloudPolicy(policy))
 	w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
 	w.Header().Set("X-Frame-Options", "DENY")
 	if a.cfg.password != "" {
@@ -533,112 +561,10 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.URL.Path {
 	case "/api/config":
-		jsonResponse(w, 200, map[string]bool{"tmdb": a.cfg.token != ""})
+		jsonResponse(w, 200, map[string]any{"tmdb": a.cfg.token != "", "account": getCloudConfig()})
 		return
-	case "/api/artwork", "/api/movie":
-		if a.cfg.token == "" {
-			problem(w, 503, "Metadata provider not configured.")
-			return
-		}
-		q := r.URL.Query()
-		id := q.Get("id")
-		f, ok := a.films[id]
-		region := q.Get("region")
-		details := r.URL.Path == "/api/movie"
-		if !ok || (details && !a.regions[region]) {
-			problem(w, 400, "Invalid movie or region")
-			return
-		}
-		if !details {
-			_, hit := a.freshMatch(id)
-			if !hit && !a.limit(peer, "art", 30) {
-				problem(w, 429, "Artwork rate limited; retry later.")
-				return
-			}
-			v, e := a.findMatch(r.Context(), f)
-			if e != nil {
-				problem(w, 502, "Artwork provider unavailable.")
-				return
-			}
-			out := artRecord{}
-			if v != nil {
-				out.Poster = checkedImage(v.Poster, "w342")
-				out.Backdrop = checkedImage(v.Backdrop, "w780")
-				out.Score = realScore(v.VoteAverage, v.VoteCount)
-			}
-			jsonResponse(w, 200, out)
-			return
-		}
-		key := id + "|" + region
-		a.mu.Lock()
-		hit, ok := a.details[key]
-		a.mu.Unlock()
-		if ok && time.Since(hit.at) < 15*time.Minute {
-			jsonResponse(w, 200, hit.value)
-			return
-		}
-		if !a.limit(peer, "details", 12) {
-			problem(w, 429, "Too many requests; try again in one minute.")
-			return
-		}
-		found, e := a.findMatch(r.Context(), f)
-		if e != nil {
-			problem(w, 502, "Could not verify metadata provider.")
-			return
-		}
-		if found == nil {
-			jsonResponse(w, 200, map[string]string{"error": "No unambiguous provider match. No trailer or offers shown.", "region": region})
-			return
-		}
-		var d upstreamMovie
-		e = a.upstream(r.Context(), "movie/"+strconv.FormatInt(found.ID, 10)+"?append_to_response=videos%2Cwatch%2Fproviders%2Ccredits", &d)
-		if e != nil || d.ID != found.ID {
-			problem(w, 502, "Could not verify metadata provider.")
-			return
-		}
-		at := time.Now().UTC()
-		out := movieRecord{Region: region, CheckedAt: at, Poster: checkedImage(d.Poster, "w342"), Backdrop: checkedImage(d.Backdrop, "w780"), Offers: []offer{}, Cast: []castRecord{}, Score: realScore(d.VoteAverage, d.VoteCount)}
-		seenCast := map[int64]bool{}
-		for _, person := range d.Credits.Cast {
-			if len(out.Cast) >= 8 {
-				break
-			}
-			if person.ID <= 0 || seenCast[person.ID] {
-				continue
-			}
-			name := shortName(person.Name)
-			if name == "" {
-				continue
-			}
-			seenCast[person.ID] = true
-			out.Cast = append(out.Cast, castRecord{Name: name, Character: shortName(person.Character), Profile: checkedImage(person.Profile, "w185")})
-		}
-		for _, v := range d.Videos.Results {
-			if v.Official && v.Site == "YouTube" && v.Type == "Trailer" && trailerKey.MatchString(v.Key) {
-				s := v.Key
-				out.Trailer = &s
-				break
-			}
-		}
-		opt := d.Watch.Results[region]
-		out.Link = safeLink(opt.Link)
-		for _, group := range []struct {
-			values []watchProvider
-			kind   string
-		}{{opt.Subscription, "Subscription"}, {opt.Rental, "Rental"}, {opt.Purchase, "Purchase"}, {opt.Ads, "With ads"}, {opt.Free, "Free"}} {
-			for i, v := range group.values {
-				if i >= 20 {
-					break
-				}
-				if name := shortName(v.Name); name != "" {
-					out.Offers = append(out.Offers, offer{name, group.kind})
-				}
-			}
-		}
-		a.mu.Lock()
-		a.details[key] = detailsEntry{at, out}
-		a.mu.Unlock()
-		jsonResponse(w, 200, out)
+	case "/api/catalog", "/api/artwork", "/api/movie", "/api/cast-imdb":
+		a.serveMovieAPI(w, r, peer)
 		return
 	}
 	if strings.HasPrefix(r.URL.Path, "/api/") {

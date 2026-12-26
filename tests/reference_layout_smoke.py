@@ -39,34 +39,35 @@ try:
    def hit(locator):
     locator.scroll_into_view_if_needed()
     return locator.evaluate("""e=>{e.scrollIntoView({block:'center',inline:'center'});const r=e.getBoundingClientRect();return e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));}""")
-   page.locator("#mood").fill("atmospheric slow-burn sci-fi under two hours")
+   page.get_by_role("button",name="Edit filters").click();page.locator("#mood").fill("atmospheric slow-burn sci-fi under two hours")
    page.get_by_role("button",name="Find movies").click()
-   expect(page.locator("#swipe-card .film-score")).to_have_text("★ 7.9 / 10 · TMDB")
+   expect(page.locator("#swipe-card .film-score")).to_have_text("★ 8.1 / 10 · TMDB")
    expect(page.locator("#swipe-card img")).to_be_visible()
    page.evaluate("window.scrollTo(0,0)");no_overflow()
    deck=page.locator("#swipe-card")
-   assert deck.evaluate("e=>getComputedStyle(e).backgroundColor")=="rgb(240, 240, 240)"
-   assert deck.locator(".hero").evaluate("e=>e.clientHeight/e.clientWidth")>1.42
-   assert page.locator(".deck-peek").count()>=1
-   # On everyday screens both choices must be above the fixed navigation at rest.
+   bounds=deck.bounding_box();app_width=page.locator('.app').bounding_box()['width']
+   if width<600: assert bounds['width']>=width-2 and bounds['height']>=height*.82,(width,bounds)
+   else: assert bounds['width']>=300 and bounds['height']>500 and page.locator('.desktop-context').is_visible()
+   # All primary controls live inside the reel, above the always-visible nav.
    nav_top=page.locator("nav").bounding_box()["y"]
-   for button in ["Pass","Interested"]:
-    b=page.get_by_role("button",name=button,exact=True).bounding_box()
-    assert b["y"]+b["height"]<=nav_top,(width,height,button,b,nav_top)
+   for name in ["Pass","Interested: open movie details","Save to Watchlist"]:
+    button=page.get_by_role("button",name=name,exact=True);bound=button.bounding_box()
+    assert bound['height']>=44 and bound['width']>=44 and bound['y']+bound['height']<=nav_top
+    assert hit(button)
    page.screenshot(path=str(out/f"{width}-discover-fixture.png"))
-   for label in ("Pass","Interested","Undo last choice","Edit filters"):
+   for label in ("Pass","Interested: open movie details","Undo last choice","Edit filters"):
     button=page.get_by_role("button",name=label,exact=True)
     if button.count() and button.is_enabled():assert hit(button),(width,label)
    page.get_by_role("button",name="Interested").click()
    expect(page.locator("#detail-cast .cast-card")).to_have_count(3)
    expect(page.locator("#detail-media img")).to_be_visible()
-   expect(page.get_by_role("button",name="Play official trailer")).to_be_visible()
+   expect(page.get_by_role("link",name="Watch official trailer",exact=False)).to_be_visible()
    page.evaluate("window.scrollTo(0,0)");no_overflow()
    media=page.locator("#detail-media .hero").bounding_box()
    app=page.locator(".app").bounding_box()
    assert abs(media["width"]-app["width"])<=2,(media,app)
    page.screenshot(path=str(out/f"{width}-details-fixture.png"))
-   for label in ("Save to Watchlist","Mark as watched (unrated)","Check trailer & availability","Play official trailer","Save diary entry"):
+   for label in ("Save to Watchlist","Mark as watched (unrated)","Check trailer & availability","Save diary entry"):
     assert hit(page.get_by_role("button",name=label,exact=True)),(width,label)
    page.get_by_role("navigation").get_by_role("button",name="Search").click();no_overflow()
    expect(page.locator(".film-row").first).to_be_visible()
@@ -76,6 +77,6 @@ try:
    assert not errs,errs
    page.close()
   browser.close()
- print("PASS: portrait deck + full-bleed details, honest fixture scores and cast, 320/390/430 phone and 1280 desktop views, reachable controls and no horizontal document overflow.")
+ print("PASS: full-height reel + full-bleed details, honest fixture scores and cast, 320/390/430 phone and 1280 desktop views, reachable controls and no horizontal document overflow.")
 finally:
  server.terminate();server.wait(timeout=5)

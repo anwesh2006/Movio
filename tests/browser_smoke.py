@@ -29,7 +29,7 @@ try:
     Path('screenshots').mkdir(exist_ok=True)
     page.screenshot(path='screenshots/'+name+'.png',full_page=True)
   page.goto(url);expect(page.get_by_role('heading',name='Movio.')).to_be_visible();no_overflow()
-  page.locator('#mood').fill('atmospheric slow-burn sci-fi under two hours')
+  page.get_by_role('button',name='Edit filters').click();page.locator('#mood').fill('atmospheric slow-burn sci-fi under two hours')
   page.get_by_role('button',name='Find movies').click()
   first=page.locator('.title-button h2').inner_text();assert first in ['Arrival','Ex Machina','Coherence','Moon']
   expect(page.locator('.reason')).to_contain_text('mood')
@@ -40,7 +40,7 @@ try:
   expect(page.get_by_text('Live availability unavailable',exact=False)).to_be_visible()
   expect(page.get_by_role('button',name='Save to Watchlist')).to_be_visible();no_overflow();snapshot('02-details')
   page.get_by_role('button',name='Save to Watchlist').click()
-  page.locator('[name=rating]').select_option('4.5')
+  page.get_by_role('slider',name='Your rating').fill('4.5')
   page.locator('[name=date]').fill('2026-12-20')
   page.locator('[name=review]').fill('Loved the atmosphere.')
   page.get_by_role('button',name='Save diary entry').click()
@@ -74,12 +74,12 @@ try:
   nav('My Movies');expect(page.get_by_role('button',name='Watched (3)')).to_be_visible()
   nav('Profile');page.get_by_role('button',name='Undo batch').click();expect(page.get_by_text('Undo completed',exact=False)).to_be_visible()
   nav('My Movies');expect(page.get_by_role('button',name='Watched (1)')).to_be_visible()
-  nav('Discover');page.locator('#mood').fill('Hindi thriller under two hours no horror');page.get_by_role('button',name='Find movies').click()
+  nav('Discover');page.get_by_role('button',name='Edit filters').click();page.locator('#mood').fill('Hindi thriller under two hours no horror');page.get_by_role('button',name='Find movies').click()
   assert page.locator('.title-button h2').inner_text() in ['A Wednesday!','Badla']
   page.get_by_role('button',name='Edit filters').click();expect(page.locator('#filter-form')).to_be_visible()
   page.locator('[name=max]').fill('30');page.get_by_role('button',name='Apply filters').click();expect(page.get_by_text('No matches right now')).to_be_visible()
   page.get_by_role('button',name='Clear tonight’s filters').click()
-  page.locator('#mood').fill('Netflix only');page.get_by_role('button',name='Find movies').click();expect(page.get_by_text('No matches right now')).to_be_visible()
+  page.get_by_role('button',name='Edit filters').click();page.locator('#mood').fill('Netflix only');page.get_by_role('button',name='Find movies').click();expect(page.get_by_text('No matches right now')).to_be_visible()
   page.get_by_role('button',name='Review filters').click();expect(page.get_by_role('button',name='Apply supported filters only')).to_be_visible()
   page.get_by_role('button',name='Apply supported filters only').click();expect(page.locator('.title-button h2')).to_be_visible()
   assert not errors,errors

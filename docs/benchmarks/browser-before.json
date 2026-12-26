@@ -1,0 +1,96 @@
+{
+  "scenario": "60ms config, 200ms artwork, 500ms detail, 120ms image; reduced motion; fresh browser per trial",
+  "medians": {
+    "initial_card_shell_ms": 197.6,
+    "active_poster_ms": 801.6,
+    "next_card_shell_ms": 69.4,
+    "next_card_poster_ms": 85.2,
+    "details_shell_ms": 211.7,
+    "details_cast_ms": 1066.4,
+    "details_backdrop_ms": 1078.9,
+    "library_row_ms": 124.7,
+    "warm_detail_cast_ms": 69.9
+  },
+  "trials": [
+    {
+      "initial_card_shell_ms": 297.5,
+      "active_poster_ms": 873.1,
+      "next_card_shell_ms": 72.2,
+      "next_card_poster_ms": 85.2,
+      "details_shell_ms": 236.9,
+      "details_cast_ms": 1070.5,
+      "details_backdrop_ms": 1208.1,
+      "library_row_ms": 360.3,
+      "warm_detail_cast_ms": 66.9,
+      "api_calls": {
+        "/api/config": 1,
+        "/api/artwork": 7,
+        "/api/movie": 1
+      }
+    },
+    {
+      "initial_card_shell_ms": 284.4,
+      "active_poster_ms": 809.3,
+      "next_card_shell_ms": 325.8,
+      "next_card_poster_ms": 337.3,
+      "details_shell_ms": 293.3,
+      "details_cast_ms": 1099.1,
+      "details_backdrop_ms": 1110.4,
+      "library_row_ms": 105.1,
+      "warm_detail_cast_ms": 129.4,
+      "api_calls": {
+        "/api/config": 1,
+        "/api/artwork": 7,
+        "/api/movie": 1
+      }
+    },
+    {
+      "initial_card_shell_ms": 197.6,
+      "active_poster_ms": 374.6,
+      "next_card_shell_ms": 69.4,
+      "next_card_poster_ms": 95.2,
+      "details_shell_ms": 211.7,
+      "details_cast_ms": 1013.9,
+      "details_backdrop_ms": 1025.7,
+      "library_row_ms": 124.7,
+      "warm_detail_cast_ms": 69.9,
+      "api_calls": {
+        "/api/config": 1,
+        "/api/artwork": 7,
+        "/api/movie": 1
+      }
+    },
+    {
+      "initial_card_shell_ms": 161.7,
+      "active_poster_ms": 801.6,
+      "next_card_shell_ms": 63.7,
+      "next_card_poster_ms": 73.2,
+      "details_shell_ms": 173.0,
+      "details_cast_ms": 962.5,
+      "details_backdrop_ms": 969.1,
+      "library_row_ms": 138.6,
+      "warm_detail_cast_ms": 102.9,
+      "api_calls": {
+        "/api/config": 1,
+        "/api/artwork": 7,
+        "/api/movie": 1
+      }
+    },
+    {
+      "initial_card_shell_ms": 174.6,
+      "active_poster_ms": 800.1,
+      "next_card_shell_ms": 64.8,
+      "next_card_poster_ms": 73.8,
+      "details_shell_ms": 169.2,
+      "details_cast_ms": 1066.4,
+      "details_backdrop_ms": 1078.9,
+      "library_row_ms": 116.9,
+      "warm_detail_cast_ms": 60.8,
+      "api_calls": {
+        "/api/config": 1,
+        "/api/artwork": 7,
+        "/api/movie": 1
+      }
+    }
+  ]
+}

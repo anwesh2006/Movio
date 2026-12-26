@@ -1,0 +1,70 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {initialState} from '../public/engine.mjs';
+import {AccountSync,validConfig} from '../public/account.mjs';
+const userA={id:'10000000-0000-4000-8000-000000000001',email:'a@example.invalid',email_confirmed_at:'2026-01-01T00:00:00Z'},userB={id:'20000000-0000-4000-8000-000000000002',email:'b@example.invalid',email_confirmed_at:'2026-01-01T00:00:00Z'};
+const conf={url:'https://abcdefghijklmnopqrst.supabase.co',key:'sb_publishable_mocked_public_only'};
+const mem=()=>{const m=new Map();return {getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,String(v)),removeItem:k=>m.delete(k)}};
+function fakeServer(){const rows=new Map(),calls=[];let fail=false;return {rows,calls,setFailure:b=>fail=b,async fetcher(url,opts){
+ const id=opts.headers.Authorization.slice(7);calls.push([id,url,opts.method||'GET']);
+ if(fail)return {ok:false};if(![userA.id,userB.id].includes(id))return {ok:false};
+ if(url.includes('/rpc/')){let {expected_revision:r,new_document:d}=JSON.parse(opts.body);let n=0;if((rows.get(id)?.revision||0)===r){n=r+1;rows.set(id,{revision:n,document:d});}return {ok:true,json:async()=>n};}
+ assert.ok(url.includes('user_id=eq.'+id));return {ok:true,json:async()=>rows.has(id)?[structuredClone(rows.get(id))]:[]};}}}
+async function setup(server,u=userA,opts={}){
+ let session=u?{access_token:u.id,user:u}:null,s=opts.storage||mem(),current;
+ const auth={getSession:async()=>({data:{session}}),getUser:async()=>({data:{user:session?.user}}),onAuthStateChange:()=>{},signOut:async()=>{session=null;return{}},signInWithPassword:async()=>({})};
+ const guest=initialState();guest.profile.name='local private note owner';
+ const m=new AccountSync({loadGuest:()=>structuredClone(guest),applyState:d=>current=d,storage:s,fetcher:server.fetcher,locationObj:{href:'https://movio.example/'},historyObj:{replaceState(){}},authFactory:()=>auth,confirmAction:()=>true});
+ await m.setup(conf);return {m,guest,s,current:()=>current,setUser:v=>session=v?{access_token:v.id,user:v}:null};
+}
+test('missing config stays offline; unsafe key rejected',async()=>{assert.ok(!validConfig({...conf,key:'sb_secret_private_example'}));assert.ok(!validConfig({...conf,url:'https://example.org'}));
+ const f=fakeServer(),{m}=await setup(f,null);assert.equal(m.accountMode,false);assert.equal(f.calls.length,0);});
+test('guest library copy requires deliberate approval, leaves original intact, and sign-out restores guest',async()=>{
+ const f=fakeServer(),{m,guest,current}=await setup(f);assert.equal(m.doc.profile.name,'');assert.equal(f.rows.size,0);
+ m.confirmAction=()=>false;await m.copyGuest();assert.equal(f.rows.size,0);
+ m.confirmAction=()=>true;await m.copyGuest();assert.equal(f.rows.get(userA.id).document.profile.name,guest.profile.name);
+ const next=structuredClone(m.doc);next.profile.name='signed in only';m.record(next);await m.flush();await m.logout();
+ assert.equal(current().profile.name,guest.profile.name);assert.notEqual(f.rows.get(userA.id).document.profile.name,guest.profile.name);
+});
+test('two devices: stale edits paused, remote not overwritten, explicit conflict resolution',async()=>{
+ const f=fakeServer(),{m:a}=await setup(f),{m:b}=await setup(f);const x=initialState(),y=initialState();x.profile.name='A';y.profile.name='B';
+ a.record(x);await a.flush();b.record(y);await b.flush();assert.equal(b.phase,'conflict');assert.equal(f.rows.get(userA.id).document.profile.name,'A');assert.equal(b.doc.profile.name,'B');
+ b.confirmAction=()=>false;await b.resolve('cloud');assert.equal(b.doc.profile.name,'B');
+ b.confirmAction=()=>true;await b.resolve('tab');assert.equal(b.rev,2);assert.equal(f.rows.get(userA.id).document.profile.name,'B');
+ await a.refresh();assert.equal(a.doc.profile.name,'B');
+});
+test('offline pending draft survives reload in same tab, account B does not inherit A edits',async()=>{
+ const f=fakeServer(),s=mem(),{m:a}=await setup(f,userA,{storage:s});let d=initialState();d.profile.name='pending A';a.record(d);f.setFailure(true);await a.flush();assert.equal(a.phase,'error');clearTimeout(a.timer);
+ f.setFailure(false);const {m:b}=await setup(f,userB,{storage:s});assert.equal(b.doc.profile.name,'');await b.logout();
+ const {m:restored}=await setup(f,userA,{storage:s});assert.equal(restored.doc.profile.name,'pending A');await restored.flush();assert.equal(f.rows.get(userA.id).document.profile.name,'pending A');assert.equal(f.rows.has(userB.id),false);
+});
+test('session changed during pending save does not copy A data to new owner',async()=>{
+ const f=fakeServer(),{m,setUser}=await setup(f);let d=initialState();d.profile.name='A only';m.record(d);setUser(userB);await m.flush();assert.equal(f.rows.size,0);await m.resume();assert.equal(m.account.id,userB.id);assert.equal(m.doc.profile.name,'');assert.equal(f.rows.has(userB.id),false);
+});
+test('backup restore validates structure, IDs, unsafe keys and byte bounds without guessing',async()=>{
+ const {parseBackup}=await import('../public/account.mjs');const d=initialState();d.profile.name='Guest export';assert.deepEqual(parseBackup(JSON.stringify(d)),d);
+ for(const x of ['bad JSON','{"version":2}',JSON.stringify({...d,imports:[{id:'bad'}]}),
+  JSON.stringify({...d,library:{test:{review:'x'}}}),JSON.stringify({...d,remoteFilms:{'bad-id':{}}}),
+  '{"version":1,"profile":{"__proto__":{}},"library":{},"imports":[]}', ' '.repeat(4*1024*1024+1)]){
+  assert.throws(()=>parseBackup(x));
+ }
+});
+test('optional exact canonical redirect allows no cross-origin login or config leak',async()=>{
+ const m=new AccountSync({loadGuest:initialState,applyState(){},storage:mem(),locationObj:{href:'https://temporary.example/'},historyObj:{},confirmAction:()=>true,authFactory:()=>{throw Error('should not be reached');}});
+ await m.setup({...conf,redirectOrigin:'https://saved.example'});assert.equal(m.canonicalMismatch,true);await m.credentials('signin','a@example.invalid','valid-passphrase');assert.equal(m.accountMode,false);
+});
+
+test('email/password input validation, confirmation-required and explicit-only resend',async()=>{
+ const f=fakeServer(),{m}=await setup(f,null);const calls=[];
+ const fn=async name=>{calls.push(name);return {data:{session:null}};};
+ m.auth.signUp=async()=>fn('signup');m.auth.resend=async()=>fn('resend');
+ await m.credentials('signup','invalid','long-password');await m.credentials('signup','a@example.invalid','short');
+ assert.equal(calls.length,0);await m.credentials('signup','a@example.invalid','valid-passphrase');
+ assert.deepEqual(calls,['signup']);assert.match(m.message,/confirm/i);assert.equal(m.accountMode,false);assert.equal(f.calls.length,0);
+ await m.credentials('resend','a@example.invalid');assert.deepEqual(calls,['signup','resend']);
+ m.auth.signInWithPassword=async()=>({error:{code:'email_not_confirmed',status:400,message:'secret should not echo'}});
+ await m.credentials('signin','a@example.invalid','valid-passphrase');assert.match(m.message,/confirm your email/i);assert.ok(!m.message.includes('secret'));assert.equal(m.accountMode,false);
+});
+test('an unconfirmed session returned by provider cannot open or write account data',async()=>{
+ const f=fakeServer(),{m}=await setup(f,{...userA,email_confirmed_at:undefined});assert.equal(m.accountMode,false);assert.equal(f.calls.length,0);assert.match(m.message,/confirm your email/i);
+});

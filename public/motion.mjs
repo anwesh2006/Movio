@@ -50,3 +50,41 @@ export function enterView(main){
   },i*38);
  });
 }
+
+// Gesture springs preserve velocity when the target changes. A heavier follower
+// during drag and a slightly underdamped release make short flicks different
+// from slow pulls without ever queuing transitions or blocking navigation.
+export const DRAG = {stiffness:1270,damping:79,mass:1.55};
+export const RELEASE = {stiffness:545,damping:48,mass:1.75};
+export const RATING = {stiffness:550,damping:32,mass:1.08};
+export function resistance(px, span, blocked=false) {
+ const n=Math.abs(px),h=Math.max(100,span);
+ return Math.sign(px)*(blocked ? h*.12*(1-Math.exp(-n/(h*.3))) : h*.94*(1-Math.exp(-n/(h*.94))));
+}
+export function reelDecision(distance,velocity,height) {
+ // A sustained low-speed pull or a deliberate short flick. Velocity is px/s.
+ const extent=Math.max(36,Math.min(112,height*.17));
+ return Math.abs(distance)>=extent || (Math.abs(distance)>=28 && Math.abs(velocity)>=570 && Math.sign(velocity)===Math.sign(distance));
+}
+export function follower(value, update, preset=DRAG, epsilon=.12) {
+ let x=value,v=0,dest=x,raf=0,last=0,complete=null;
+ const draw=()=>update(x);
+ function frame(now) {
+  const dt=last?Math.min(.05,(now-last)/1000):1/60;last=now;
+  [x,v]=advanceSpring(x,v,dest,dt,preset);
+  if(reducedMotion()||(Math.abs(x-dest)<epsilon && Math.abs(v)<epsilon*16)) {
+   x=dest;v=0;last=raf=0;draw();const done=complete;complete=null;done?.();return;
+  }
+  draw();raf=requestAnimationFrame(frame);
+ }
+ return {
+  get value(){return x;},get velocity(){return v;},
+  to(next,opts={}) {
+   dest=next;if(opts.preset)preset=opts.preset;if(Number.isFinite(opts.velocity))v=opts.velocity;
+   complete=opts.done||null;
+   if(reducedMotion()||opts.snap){cancelAnimationFrame(raf);last=raf=0;x=dest;v=0;draw();const done=complete;complete=null;done?.();return;}
+   if(!raf){last=0;raf=requestAnimationFrame(frame);}
+  },
+  stop(){cancelAnimationFrame(raf);last=raf=0;complete=null;}
+ };
+}

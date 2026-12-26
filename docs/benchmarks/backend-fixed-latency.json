@@ -1,0 +1,140 @@
+{
+  "method": "15 fresh app instances per scenario per variant; local HTTP; 50 ms per synthetic provider request; populated setup excluded from timed loads where named. No live CDN, media, Vercel cold start or browser playback.",
+  "results": {
+    "app module": {
+      "before": {
+        "median_ms": 2.927999,
+        "n": 15,
+        "p95_ms": 106.556034,
+        "provider_calls_per_timed_load": 0
+      },
+      "after": {
+        "median_ms": 0.532897,
+        "n": 15,
+        "p95_ms": 1.807731,
+        "provider_calls_per_timed_load": 0
+      },
+      "median_speedup": 5.494493307337065
+    },
+    "configuration": {
+      "before": {
+        "median_ms": 0.239481,
+        "n": 15,
+        "p95_ms": 0.96091,
+        "provider_calls_per_timed_load": 0
+      },
+      "after": {
+        "median_ms": 0.17109,
+        "n": 15,
+        "p95_ms": 0.34727,
+        "provider_calls_per_timed_load": 0
+      },
+      "median_speedup": 1.3997369805365598
+    },
+    "entry HTML": {
+      "before": {
+        "median_ms": 0.443157,
+        "n": 15,
+        "p95_ms": 2.91318,
+        "provider_calls_per_timed_load": 0
+      },
+      "after": {
+        "median_ms": 0.392534,
+        "n": 15,
+        "p95_ms": 1.015453,
+        "provider_calls_per_timed_load": 0
+      },
+      "median_speedup": 1.1289646247204064
+    },
+    "full film info cold": {
+      "before": {
+        "median_ms": 104.225049,
+        "n": 15,
+        "p95_ms": 320.211014,
+        "provider_calls_per_timed_load": 2
+      },
+      "after": {
+        "median_ms": 52.650848,
+        "n": 15,
+        "p95_ms": 92.457016,
+        "provider_calls_per_timed_load": 1
+      },
+      "median_speedup": 1.9795511935534256
+    },
+    "info after artwork": {
+      "before": {
+        "median_ms": 52.207252,
+        "n": 15,
+        "p95_ms": 187.063483,
+        "provider_calls_per_timed_load": 1
+      },
+      "after": {
+        "median_ms": 0.299075,
+        "n": 15,
+        "p95_ms": 1.800584,
+        "provider_calls_per_timed_load": 0
+      },
+      "median_speedup": 174.56240742288725
+    },
+    "info after region change": {
+      "before": {
+        "median_ms": 51.677611,
+        "n": 15,
+        "p95_ms": 120.622912,
+        "provider_calls_per_timed_load": 1
+      },
+      "after": {
+        "median_ms": 0.474107,
+        "n": 15,
+        "p95_ms": 4.347465,
+        "provider_calls_per_timed_load": 0
+      },
+      "median_speedup": 108.99989032011761
+    },
+    "info after same-region detail": {
+      "before": {
+        "median_ms": 0.307051,
+        "n": 15,
+        "p95_ms": 32.929835,
+        "provider_calls_per_timed_load": 0
+      },
+      "after": {
+        "median_ms": 0.335465,
+        "n": 15,
+        "p95_ms": 3.884691,
+        "provider_calls_per_timed_load": 0
+      },
+      "median_speedup": 0.915299658682724
+    },
+    "poster metadata cold": {
+      "before": {
+        "median_ms": 52.758638,
+        "n": 15,
+        "p95_ms": 56.304387,
+        "provider_calls_per_timed_load": 1
+      },
+      "after": {
+        "median_ms": 53.382109,
+        "n": 15,
+        "p95_ms": 159.200445,
+        "provider_calls_per_timed_load": 1
+      },
+      "median_speedup": 0.9883206000722077
+    },
+    "poster metadata warm": {
+      "before": {
+        "median_ms": 0.410576,
+        "n": 15,
+        "p95_ms": 1.948997,
+        "provider_calls_per_timed_load": 0
+      },
+      "after": {
+        "median_ms": 0.446761,
+        "n": 15,
+        "p95_ms": 3.769522,
+        "provider_calls_per_timed_load": 0
+      },
+      "median_speedup": 0.9190059114381067
+    }
+  }
+}
