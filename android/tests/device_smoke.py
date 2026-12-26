@@ -1,10 +1,16 @@
 """Non-destructive Android UI smoke. Requires a visible, unlocked test device, adb, and the installed APK."""
-import subprocess as sp, time, re, xml.etree.ElementTree as ET
+import subprocess as sp, time, re, os, xml.etree.ElementTree as ET
+from pathlib import Path
 PKG="io.github.anwesh2006.movio"
 def adb(*args):return sp.check_output(["adb",*args],text=True)
 def tree():
     adb("shell","uiautomator","dump","/sdcard/window_dump.xml")
     return ET.fromstring(adb("shell","cat","/sdcard/window_dump.xml"))
+def photo(name):
+    out=os.environ.get("MOVIO_NATIVE_SCREENSHOTS")
+    if not out:return
+    p=Path(out);p.mkdir(parents=True,exist_ok=True)
+    (p/(name+".png")).write_bytes(sp.check_output(["adb","exec-out","screencap","-p"]))
 def labels(n):
     return [n.get(k,"").strip().casefold() for k in ("text","content-desc")]
 def bounds(n):
@@ -44,13 +50,14 @@ def tap(text):
     raise AssertionError(f"Cannot tap visible control: {text}")
 adb("shell","am","force-stop",PKG)
 print(adb("shell","am","start","-W","-n",PKG+"/.MainActivity"))
-wait_text("What are you in the mood for?")
-tap("Interested"); wait_text("Movie Details")
+wait_text("What are you in the mood for?");photo("01-discover")
+tap("Interested"); wait_text("Movie Details");photo("02-details")
 tap("Save to Watchlist"); wait_text("Saved to watchlist")
 adb("shell","input","keyevent","4");wait_text("What are you in the mood for?")
-tap("My Movies"); tap("Watchlist (1)"); wait_text("Watchlist (1)")
-tap("Profile"); wait_text("Guest viewer")
-tap("Letterboxd import"); wait_text("Choose your export")
+tap("My Movies"); tap("Watchlist (1)"); wait_text("Watchlist (1)");photo("03-library")
+tap("Search");wait_text("45 films in the starter catalog");photo("04-search")
+tap("Profile"); wait_text("Guest viewer");photo("05-profile")
+tap("Letterboxd import"); wait_text("Choose your export");photo("06-import")
 def check_picker_and_cancel():
     for _ in range(20):
         window=adb("shell","dumpsys","window")

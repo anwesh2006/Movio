@@ -47,14 +47,14 @@ public final class MainActivity extends Activity {
     private static InputStream bytes(String s) { return new ByteArrayInputStream(s.getBytes(StandardCharsets.UTF_8)); }
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        getWindow().setStatusBarColor(0xff141414); getWindow().setNavigationBarColor(0xff141414);
+        getWindow().setStatusBarColor(0xff000000); getWindow().setNavigationBarColor(0xff000000);
         // Inset the *host*, not WebView itself. WebView's virtual accessibility
         // nodes and fixed web navigation must share the same real content rectangle.
         if (Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
         FrameLayout shell = new FrameLayout(this);
-        shell.setBackgroundColor(0xff141414);
+        shell.setBackgroundColor(0xff000000);
         view = new WebView(this);
-        view.setBackgroundColor(0xff141414);
+        view.setBackgroundColor(0xff000000);
         shell.addView(view, new FrameLayout.LayoutParams(-1, -1));
         if (Build.VERSION.SDK_INT >= 30) {
             shell.setOnApplyWindowInsetsListener((v, insets) -> {

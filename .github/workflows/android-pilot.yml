@@ -62,8 +62,8 @@ jobs:
           adb shell input keyevent 82
           adb shell wm size
           adb shell wm density
-          adb install android/build/Movio-0.1.0-test.2.apk
-          if ! python3 android/tests/device_smoke.py; then
+          adb install android/build/Movio-0.1.0-test.3.apk
+          if ! MOVIO_NATIVE_SCREENSHOTS="$RUNNER_TEMP/movio-monochrome" python3 android/tests/device_smoke.py; then
             adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | tail -3 || true
             adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' | tail -4 || true
             adb shell uiautomator dump /sdcard/movio-smoke.xml || true
@@ -79,5 +79,13 @@ jobs:
           path: |
             ${{ runner.temp }}/movio-smoke.xml
             ${{ runner.temp }}/movio-smoke.png
+          retention-days: 3
+          if-no-files-found: ignore
+      - name: Save rendered Android views from the test
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: movio-monochrome-android-views
+          path: ${{ runner.temp }}/movio-monochrome/
           retention-days: 3
           if-no-files-found: ignore

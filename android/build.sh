@@ -36,7 +36,7 @@ key="${MOVIO_TEST_KEYSTORE:-$HOME/.android/movio-test.keystore}"
 if [ ! -f "$key" ]; then
   (umask 077; mkdir -p "$(dirname "$key")"; keytool -genkeypair -keystore "$key" -storepass android -keypass android -alias movio-test -dname 'CN=Movio local Android test' -keyalg RSA -keysize 3072 -validity 3650)
 fi
-apk="$out/Movio-0.1.0-test.2.apk"
+apk="$out/Movio-0.1.0-test.3.apk"
 "$bt/apksigner" sign --ks "$key" --ks-key-alias movio-test --ks-pass pass:android --key-pass pass:android --out "$apk" "$w/aligned.apk"
 "$bt/zipalign" -c -p 4 "$apk"
 "$bt/apksigner" verify --verbose --print-certs "$apk"

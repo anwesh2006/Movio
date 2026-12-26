@@ -4,7 +4,7 @@ This complements (but does not replace) a native device test. No HTTP listener, 
 import io, json, os, sys, zipfile
 from pathlib import Path
 from playwright.sync_api import expect,sync_playwright
-apk=Path(sys.argv[1] if len(sys.argv)>1 else 'android/build/Movio-0.1.0-test.2.apk')
+apk=Path(sys.argv[1] if len(sys.argv)>1 else 'android/build/Movio-0.1.0-test.3.apk')
 src=Path(__file__).resolve().parents[2]; HOST='https://appassets.androidplatform.net'
 android_java=next((src/'android/src').rglob('MainActivity.java')).read_text()
 import re
