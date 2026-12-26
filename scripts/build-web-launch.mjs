@@ -1,0 +1,17 @@
+import {execFileSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
+import {readFileSync,writeFileSync,readdirSync,unlinkSync} from 'node:fs';
+const out=execFileSync(process.env.ESBUILD_BIN||'esbuild',['public/app.mjs','--bundle','--format=esm','--platform=browser','--target=es2022','--minify','--external:./auth-client.mjs','--external:./social.mjs'],{maxBuffer:1048576});
+const hash=createHash('sha256').update(out).digest('hex').slice(0,16);
+const file='launch-'+hash+'.mjs';
+for(const name of readdirSync('public'))if(/^launch-[a-f0-9]{16}\.mjs$/.test(name)&&name!==file)unlinkSync('public/'+name);
+writeFileSync('public/'+file,out);
+const html=readFileSync('public/index.html','utf8').replace(/src="(?:app|launch-[a-f0-9]{16})\.mjs"/, 'src="'+file+'"');
+writeFileSync('public/index.html',html);
+const sw=readFileSync('public/sw.js','utf8').replace(/const CACHE='movio-shell-[^']+'/,"const CACHE='movio-shell-"+hash+"'").replace(/'\.\/(?:app|launch-[a-f0-9]{16})\.mjs'/,"'./"+file+"'");
+writeFileSync('public/sw.js',sw);
+const config=JSON.parse(readFileSync('vercel.json','utf8'));
+config.headers=(config.headers||[]).filter(h=>!/^\/launch-[a-f0-9]{16}\.mjs$/.test(h.source));
+config.headers.push({source:'/'+file,headers:[{key:'Cache-Control',value:'public, max-age=31536000, immutable'}]});
+writeFileSync('vercel.json',JSON.stringify(config,null,2)+'\n');
+console.log(file,out.length);

@@ -33,6 +33,7 @@ const policy = "default-src 'self'; script-src 'self'; style-src 'self'; img-src
 const tmdbBase = "https://api.themoviedb.org/3/"
 
 var imgPath = regexp.MustCompile(`(?i)^/[a-z0-9_.-]+\.(jpg|jpeg|png|webp)$`)
+var launchAsset = regexp.MustCompile(`^/launch-[a-f0-9]{16}\.mjs$`)
 var trailerKey = regexp.MustCompile(`^[A-Za-z0-9_-]{11}$`)
 var staticTypes = map[string]string{
 	"/social.mjs":  "application/javascript; charset=utf-8",
@@ -583,6 +584,9 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		path = "/index.html"
 	}
 	mime, ok := staticTypes[path]
+	if !ok && launchAsset.MatchString(path) {
+		mime, ok = "application/javascript; charset=utf-8", true
+	}
 	if !ok {
 		problem(w, 404, "Not found")
 		return
@@ -598,6 +602,10 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; sandbox")
 	}
 	w.Header().Set("Cache-Control", "no-cache")
+	if launchAsset.MatchString(path) && a.cfg.password == "" {
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	}
+	w.Header().Set("ETag", fmt.Sprintf(`"%x"`, sha256.Sum256(content)))
 	http.ServeContent(w, r, path, time.Time{}, bytes.NewReader(content))
 }
 

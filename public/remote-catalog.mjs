@@ -25,7 +25,8 @@ export function discoverParams(intent) {
 }
 export async function fetchCatalogPage(params,page,{fetcher=fetch,signal}={}) {
  const q=new URLSearchParams(params);q.set('page',String(page));
- const r=await fetcher('./api/catalog?'+q,{cache:'no-store',signal});
+ const isPopular=page===1&&q.get('mode')==='discover'&&[...q.keys()].length===2;
+ const r=await fetcher('./api/catalog?'+q,{cache:isPopular?'default':'no-store',signal});
  if(!r.ok)throw Error(r.status===429?'Too many requests. Try again in a minute.':'TMDB is unavailable. Try again.');
  const d=await r.json();if(d.page!==page||!Array.isArray(d.films)||!Number.isInteger(d.totalPages)||d.totalPages<0||d.totalPages>500)throw Error('Unexpected catalog response.');
  return {films:d.films.slice(0,20).map(safeRemoteFilm).filter(Boolean),hasMore:d.hasMore===true&&d.page<d.totalPages,page:d.page};

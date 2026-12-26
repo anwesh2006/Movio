@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -474,7 +475,13 @@ func (a *app) serveMovieAPI(w http.ResponseWriter, r *http.Request, peer string)
 			problem(w, code, "Catalog query unavailable or invalid.")
 			return
 		}
-		jsonResponse(w, 200, rows)
+		if a.cfg.password == "" && q.Get("mode") == "discover" && q.Get("page") == "1" && len(q) == 2 {
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			w.Header().Set("Cache-Control", "public, max-age=60, s-maxage=120, stale-while-revalidate=60")
+			_ = json.NewEncoder(w).Encode(rows)
+		} else {
+			jsonResponse(w, 200, rows)
+		}
 		return
 	case "/api/cast-imdb":
 		id = q.Get("movie")
