@@ -1,24 +1,53 @@
 # Movio
 
-A contextual movie discovery and recommendation engine: learn someone's tastes from their ratings and viewing history, then match their current mood to films worth watching.
+A contextual movie discovery and recommendation engine: learn someone's taste from ratings and favorite films, then use the current mood to pick an eligible shortlist.
 
-**Status:** engineering specification / initial project planning. No production app or benchmark results yet.
+**Status:** working local-first vertical slice, not yet a production-hosted or multi-user app.
 
-## Product direction
+## Run the app
 
-- A minimal, swipe-first Discover screen with official trailer previews, short explanations and real Pass / Interested actions.
-- Right swipe offers legitimate Watch Now links and Save to Watchlist; left swipe is session-only, not a permanent dislike.
-- Personal diary, ratings, reviews, watchlist and preference controls.
-- User-approved Letterboxd ZIP/CSV history import, with preview, conflict resolution and privacy controls. No live Letterboxd API integration unless future approved access permits this use.
-- Testable hybrid recommendation model combining content, long-term taste, context, explicit feedback, ranking and diversity.
+Requirements: **Node.js 22+**. No package install or paid service is required for the offline catalog.
 
-## Design standard
+```bash
+npm start
+```
 
-Every visible control performs its stated action, and is usable without swiping via ordinary accessible controls. Keep the interface purposeful: no gratuitous gradients, glow, animation, decorative charts, or dead buttons. Use a consistent theme and prioritize the movie artwork and text. Never show unfinished controls as if they work. A user-supplied design reference will guide the first implementation.
+Open http://127.0.0.1:4173/. For a production asset build, run `npm run build`, then `npm run preview`. Both commands work from PowerShell and Bash. The static `dist/` folder is sufficient for the guest-only app; only the optional live metadata adapter requires a server.
 
-## Engineering
+Try "atmospheric slow-burn sci-fi under two hours", pass a recommendation, undo, select Interested and save it to your watchlist. Search for a familiar film, mark it watched and give it a rating to change your recommendations. My Movies and the Taste Profile use your own saved data only. Import your own Letterboxd ZIP/CSV or the synthetic export in `tests/fixtures/` to preview, choose matches, confirm and undo.
 
-Read [the architecture and requirements](docs/ARCHITECTURE.md) for detailed functional & nonfunctional requirements, importer design, data model, ranking, evaluation and milestones.
+## What is implemented
 
-The name Movio is a working project name; this project is not affiliated with other products or companies using that name. Public branding needs a separate review before launch. No movie streaming or media rehosting. No private account exports, secrets, or dataset files are committed.
+- Responsive mobile-first charcoal/amber design, four labeled tabs and movie-detail/import screens; every visible action is connected. No copied image mockups.
+- **45** hand-curated actual-film entries, original short descriptions and thematic tags. Not a complete catalog. Runtimes are illustrative common editions and can vary; no certified age/content-safety filters. The original geometric title cards are intentionally distinct from real movie posters.
+- Deterministic intent grammar, editable filters, strict runtime/language/genre checks, explicit unsupported-provider/safety review, content-based taste, diversified ranking, genuine reasons, session Pass/Interested with undo. No LLM is required and no collaborative model is trained yet.
+- Guest-local diary, half-star ratings, rewatch dates, private notes, favorites, saved watchlist, durable exclusions, search/aliases, profile, export JSON and data deletion. Local storage has no account or cross-device synchronization; private browsing or cleared storage removes it.
+- Bounded local ZIP/CSV import with standard deflate or store, CRC verification, exact title/year matching, manual ambiguity resolution, duplicate detection, explicit conflict handling, reversible batches. Imported movie titles outside the pilot catalog are unresolved, not silently added. Raw exports never leave the browser. Private reviews are opt-in and **not analyzed**.
+- PWA shell works offline after first successful load. Browser installation UI is controlled by each browser.
 
+## Optional approved TMDB metadata integration
+
+Obtain the API read-access token only for permitted use. See https://developer.themoviedb.org/docs/faq for noncommercial terms and required attribution. Copy `.env.example` to `.env`, set `TMDB_TOKEN` locally and run:
+
+```bash
+node --env-file=.env server.mjs
+```
+
+Never commit a token or send it in a chat. In movie details, **Check trailer & availability** requests a title/year/language-matched record from the official endpoint. It rejects ambiguous matches and shows only official YouTube trailer links, licensed/authorized metadata artwork and country-specific offers from the approved API; it does not download/rehost media. Availability from JustWatch via TMDB is not a playback deep link. The app points at the supplied TMDB watch-options URL. The title, year, language, region only (no private profile/history/import data) are sent to the local adapter. Current offerings are not promised, and stale results are excluded. API access without a live key has been tested with mocked responses only; actual access, metadata correctness and embeddability depend on the provider. The offline app makes no external requests; a trailer iframe loads only after explicit play.
+
+## Verification
+
+```bash
+npm test
+npm run build
+# optional local browser test: python -m pip install playwright; python -m playwright install chromium
+python tests/browser_smoke.py
+```
+
+The Node suite tests parser, runtime boundaries, constraints, recommendation reasoning, reimport/undo/conflicts, safe ZIP handling and mocked TMDB API. Browser smoke covers actual UI, persistence, import, offline, viewport layout and privacy. Results are engineering tests, not measured recommender quality or production performance.
+
+## Next steps (not shipped)
+
+The original [engineering blueprint](docs/ARCHITECTURE.md) remains the roadmap: accounts and private synchronization (including database RLS), expanded licensed catalog and ingestion, training/evaluation, richer multilingual understanding, optional private review analysis, production hosting/safety/monitoring, privacy and multi-user QA. Do not market this local-first demo as a production service or guarantee provider links.
+
+The working name Movio remains subject to branding review. No affiliation with other products using the name; no movie streaming or media rehosting. No private data, provider keys, user reference images, raw benchmark datasets or copyrighted media in this repository.
