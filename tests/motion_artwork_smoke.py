@@ -6,7 +6,7 @@ from playwright.sync_api import sync_playwright, expect
 ROOT=Path(__file__).resolve().parents[1];os.chdir(ROOT)
 subprocess.run(["npm","run","build"],check=True)
 url="http://127.0.0.1:43725/"
-server=subprocess.Popen(["node","server.mjs"],env={**os.environ,"PORT":"43725","MOVIO_PUBLIC":"dist","TMDB_TOKEN":""},stdout=subprocess.DEVNULL)
+server=subprocess.Popen([os.environ["MOVIO_TEST_BINARY"]],env={**os.environ,"PORT":"43725","TMDB_TOKEN":"","MOVIO_PREVIEW_PASSWORD":""},stdout=subprocess.DEVNULL)
 try:
  for _ in range(100):
   try:urllib.request.urlopen(url,timeout=1);break

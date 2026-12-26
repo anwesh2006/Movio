@@ -1,0 +1,379 @@
+{
+  "films": [
+    {
+      "id": "arrival-2016",
+      "title": "Arrival",
+      "year": 2016,
+      "language": "en",
+      "aliases": []
+    },
+    {
+      "id": "interstellar-2014",
+      "title": "Interstellar",
+      "year": 2014,
+      "language": "en",
+      "aliases": []
+    },
+    {
+      "id": "blade-runner-2049-2017",
+      "title": "Blade Runner 2049",
+      "year": 2017,
+      "language": "en",
+      "aliases": []
+    },
+    {
+      "id": "ex-machina-2014",
+      "title": "Ex Machina",
+      "year": 2014,
+      "language": "en",
+      "aliases": []
+    },
+    {
+      "id": "coherence-2013",
+      "title": "Coherence",
+      "year": 2013,
+      "language": "en",
+      "aliases": []
+    },
+    {
+      "id": "moon-2009",
+      "title": "Moon",
+      "year": 2009,
+      "language": "en",
+      "aliases": []
+    },
+    {
+      "id": "the-prestige-2006",
+      "title": "The Prestige",
+      "year": 2006,
+      "language": "en",
+      "aliases": []
+    },
+    {
+      "id": "memento-2000",
+      "title": "Memento",
+      "year": 2000,
+      "language": "en",
+      "aliases": []
+    },
+    {
+      "id": "12-angry-men-1957",
+      "title": "12 Angry Men",
+      "year": 1957,
+      "language": "en",
+      "aliases": []
+    },
+    {
+      "id": "12-angry-men-1997",
+      "title": "12 Angry Men",
+      "year": 1997,
+      "language": "en",
+      "aliases": []
+    },
+    {
+      "id": "knives-out-2019",
+      "title": "Knives Out",
+      "year": 2019,
+      "language": "en",
+      "aliases": []
+    },
+    {
+      "id": "the-grand-budapest-hotel-2014",
+      "title": "The Grand Budapest Hotel",
+      "year": 2014,
+      "language": "en",
+      "aliases": []
+    },
+    {
+      "id": "paddington-2-2017",
+      "title": "Paddington 2",
+      "year": 2017,
+      "language": "en",
+      "aliases": []
+    },
+    {
+      "id": "chef-2014",
+      "title": "Chef",
+      "year": 2014,
+      "language": "en",
+      "aliases": []
+    },
+    {
+      "id": "about-time-2013",
+      "title": "About Time",
+      "year": 2013,
+      "language": "en",
+      "aliases": []
+    },
+    {
+      "id": "the-truman-show-1998",
+      "title": "The Truman Show",
+      "year": 1998,
+      "language": "en",
+      "aliases": []
+    },
+    {
+      "id": "aftersun-2022",
+      "title": "Aftersun",
+      "year": 2022,
+      "language": "en",
+      "aliases": []
+    },
+    {
+      "id": "past-lives-2023",
+      "title": "Past Lives",
+      "year": 2023,
+      "language": "ko",
+      "aliases": [
+        "패스트 라이브즈"
+      ]
+    },
+    {
+      "id": "drive-2011",
+      "title": "Drive",
+      "year": 2011,
+      "language": "en",
+      "aliases": []
+    },
+    {
+      "id": "decision-to-leave-2022",
+      "title": "Decision to Leave",
+      "year": 2022,
+      "language": "ko",
+      "aliases": [
+        "헤어질 결심"
+      ]
+    },
+    {
+      "id": "parasite-2019",
+      "title": "Parasite",
+      "year": 2019,
+      "language": "ko",
+      "aliases": [
+        "기생충"
+      ]
+    },
+    {
+      "id": "train-to-busan-2016",
+      "title": "Train to Busan",
+      "year": 2016,
+      "language": "ko",
+      "aliases": [
+        "부산행"
+      ]
+    },
+    {
+      "id": "spirited-away-2001",
+      "title": "Spirited Away",
+      "year": 2001,
+      "language": "ja",
+      "aliases": [
+        "千と千尋の神隠し"
+      ]
+    },
+    {
+      "id": "my-neighbor-totoro-1988",
+      "title": "My Neighbor Totoro",
+      "year": 1988,
+      "language": "ja",
+      "aliases": [
+        "となりのトトロ"
+      ]
+    },
+    {
+      "id": "perfect-days-2023",
+      "title": "Perfect Days",
+      "year": 2023,
+      "language": "ja",
+      "aliases": [
+        "PERFECT DAYS"
+      ]
+    },
+    {
+      "id": "portrait-of-a-lady-on-fire-2019",
+      "title": "Portrait of a Lady on Fire",
+      "year": 2019,
+      "language": "fr",
+      "aliases": [
+        "Portrait de la jeune fille en feu"
+      ]
+    },
+    {
+      "id": "am-lie-2001",
+      "title": "Amélie",
+      "year": 2001,
+      "language": "fr",
+      "aliases": [
+        "Le Fabuleux Destin d'Amélie Poulain"
+      ]
+    },
+    {
+      "id": "the-zone-of-interest-2023",
+      "title": "The Zone of Interest",
+      "year": 2023,
+      "language": "de",
+      "aliases": []
+    },
+    {
+      "id": "in-the-mood-for-love-2000",
+      "title": "In the Mood for Love",
+      "year": 2000,
+      "language": "zh",
+      "aliases": [
+        "花樣年華"
+      ]
+    },
+    {
+      "id": "yi-yi-2000",
+      "title": "Yi Yi",
+      "year": 2000,
+      "language": "zh",
+      "aliases": [
+        "一一"
+      ]
+    },
+    {
+      "id": "andhadhun-2018",
+      "title": "Andhadhun",
+      "year": 2018,
+      "language": "hi",
+      "aliases": [
+        "अंधाधुन"
+      ]
+    },
+    {
+      "id": "a-wednesday-2008",
+      "title": "A Wednesday!",
+      "year": 2008,
+      "language": "hi",
+      "aliases": [
+        "अ वेडनेसडे"
+      ]
+    },
+    {
+      "id": "kahaani-2012",
+      "title": "Kahaani",
+      "year": 2012,
+      "language": "hi",
+      "aliases": [
+        "कहानी"
+      ]
+    },
+    {
+      "id": "badla-2019",
+      "title": "Badla",
+      "year": 2019,
+      "language": "hi",
+      "aliases": [
+        "बदला"
+      ]
+    },
+    {
+      "id": "3-idiots-2009",
+      "title": "3 Idiots",
+      "year": 2009,
+      "language": "hi",
+      "aliases": [
+        "३ इडियट्स"
+      ]
+    },
+    {
+      "id": "piku-2015",
+      "title": "Piku",
+      "year": 2015,
+      "language": "hi",
+      "aliases": [
+        "पीकू"
+      ]
+    },
+    {
+      "id": "drishyam-2013",
+      "title": "Drishyam",
+      "year": 2013,
+      "language": "ml",
+      "aliases": [
+        "ദൃശ്യം"
+      ]
+    },
+    {
+      "id": "drishyam-2015",
+      "title": "Drishyam",
+      "year": 2015,
+      "language": "hi",
+      "aliases": [
+        "दृश्यम्"
+      ]
+    },
+    {
+      "id": "kumbalangi-nights-2019",
+      "title": "Kumbalangi Nights",
+      "year": 2019,
+      "language": "ml",
+      "aliases": [
+        "കുമ്പളങ്ങി നൈറ്റ്സ്"
+      ]
+    },
+    {
+      "id": "96-2018",
+      "title": "96",
+      "year": 2018,
+      "language": "ta",
+      "aliases": [
+        "96"
+      ]
+    },
+    {
+      "id": "vikram-2022",
+      "title": "Vikram",
+      "year": 2022,
+      "language": "ta",
+      "aliases": [
+        "விக்ரம்"
+      ]
+    },
+    {
+      "id": "the-farewell-2019",
+      "title": "The Farewell",
+      "year": 2019,
+      "language": "en",
+      "aliases": []
+    },
+    {
+      "id": "everything-everywhere-all-at-once-2022",
+      "title": "Everything Everywhere All at Once",
+      "year": 2022,
+      "language": "en",
+      "aliases": []
+    },
+    {
+      "id": "the-invisible-guest-2016",
+      "title": "The Invisible Guest",
+      "year": 2016,
+      "language": "es",
+      "aliases": [
+        "Contratiempo"
+      ]
+    },
+    {
+      "id": "the-secret-in-their-eyes-2009",
+      "title": "The Secret in Their Eyes",
+      "year": 2009,
+      "language": "es",
+      "aliases": [
+        "El secreto de sus ojos"
+      ]
+    }
+  ],
+  "regions": [
+    "IN",
+    "US",
+    "GB",
+    "CA",
+    "AU",
+    "JP",
+    "KR",
+    "FR",
+    "DE",
+    "ES"
+  ]
+}

@@ -6,7 +6,7 @@ ROOT=Path(__file__).resolve().parents[1]
 os.chdir(ROOT)
 subprocess.run(['npm','run','build'],check=True)
 port='43721'
-server=subprocess.Popen(['node','server.mjs'],env={**os.environ,'PORT':port,'HOST':'127.0.0.1','MOVIO_PUBLIC':'dist','TMDB_TOKEN':''},stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
+server=subprocess.Popen([os.environ['MOVIO_TEST_BINARY']],env={**os.environ,'PORT':port,'HOST':'127.0.0.1','TMDB_TOKEN':'','MOVIO_PREVIEW_PASSWORD':''},stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
 url='http://127.0.0.1:'+port+'/'
 try:
  for _ in range(100):

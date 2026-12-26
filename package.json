@@ -3,6 +3,16 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "engines": {"node": ">=22"},
-  "scripts": {"dev":"node server.mjs","start":"node server.mjs","test":"node --test tests/*.test.mjs","build":"node scripts/build.mjs","preview":"node scripts/preview.mjs"}
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "go run .",
+    "start": "go run .",
+    "test": "node --test tests/*.test.mjs",
+    "test:backend": "go test ./...",
+    "build": "node scripts/catalog-sync.mjs --check && node scripts/build.mjs",
+    "preview": "go run .",
+    "catalog:sync": "node scripts/catalog-sync.mjs"
+  }
 }

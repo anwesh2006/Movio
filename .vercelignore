@@ -1,0 +1,12 @@
+android/
+screenshots/
+tests/
+dist/
+docs/
+.git/
+*.apk
+*.zip
+*.keystore
+*.jks
+.env
+.env.*

@@ -6,13 +6,13 @@ A contextual movie discovery and recommendation engine: learn someone's taste fr
 
 ## Run the app
 
-Requirements: **Node.js 22+**. No package install or paid service is required for the offline catalog.
+Requirements: **Go 1.27.5+** for the HTTP server; **Node.js 22+** only for the frontend/catalog development and JavaScript tests. No third-party Go packages or paid service is required for the offline catalog.
 
 ```bash
-npm start
+go run .
 ```
 
-Open http://127.0.0.1:4173/. For a production asset build, run `npm run build`, then `npm run preview`. Both commands work from PowerShell and Bash. The static `dist/` folder is sufficient for the guest-only app; only the optional live metadata adapter requires a server.
+Open http://127.0.0.1:4173/. For a standalone executable, run `go build -trimpath -o movio .` (Windows: `movio.exe`). The Go server embeds the exact reviewed frontend; no Node runtime is needed on the server. `npm run build` still exports the offline `dist/` static build for private web previews.
 
 Try "atmospheric slow-burn sci-fi under two hours", pass a recommendation, undo, select Interested and save it to your watchlist. Search for a familiar film, mark it watched and give it a rating to change your recommendations. My Movies and the Taste Profile use your own saved data only. Import your own Letterboxd ZIP/CSV or the synthetic export in `tests/fixtures/` to preview, choose matches, confirm and undo.
 
@@ -27,24 +27,21 @@ Try "atmospheric slow-burn sci-fi under two hours", pass a recommendation, undo,
 
 ## Optional approved TMDB metadata integration
 
-Obtain the API read-access token only for permitted use. See https://developer.themoviedb.org/docs/faq for noncommercial terms and required attribution. Copy `.env.example` to `.env`, set `TMDB_TOKEN` locally and run:
+Obtain the API read-access token only for permitted use. See https://developer.themoviedb.org/docs/faq for noncommercial terms and required attribution. Set `TMDB_TOKEN` and `MOVIO_PREVIEW_PASSWORD` as **server-only** environment variables using the host's secret settings. The password must be at least 16 characters. Start the private preview with `go run .` or the compiled executable. For HTTPS preview behind a trusted proxy, the username is `movio` and the password is the secret configured by the owner. The same authentication guards the static UI and every metadata route. Do not expose Basic auth over plain HTTP on the Internet. Direct loopback-only development may explicitly set `MOVIO_LOCAL_ONLY=1` instead of a password; never proxy or share that local-only instance.
 
-```bash
-node --env-file=.env server.mjs
-```
-
-Never commit a token or send it in a chat. In movie details, **Check trailer & availability** requests a title/year/language-matched record from the official endpoint. It rejects ambiguous matches and shows only official YouTube trailer links, licensed/authorized metadata artwork and country-specific offers from the approved API; it does not download/rehost media. Availability from JustWatch via TMDB is not a playback deep link. The app points at the supplied TMDB watch-options URL. The title, year, language, region only (no private profile/history/import data) are sent to the local adapter. Current offerings are not promised, and stale results are excluded. API access without a live key has been tested with mocked responses only; actual access, metadata correctness and embeddability depend on the provider. The offline app makes no external requests; a trailer iframe loads only after explicit play.
+Never commit a token or send it in a chat. In movie details, **Check trailer & availability** requests a title/year/language-matched record from the official endpoint. It rejects ambiguous matches and shows only official YouTube trailer links, licensed/authorized metadata artwork and country-specific offers from the approved API; it does not download/rehost media. Availability from JustWatch via TMDB is not a playback deep link. The app points at the supplied TMDB watch-options URL. The client sends a known movie ID (and the selected country only for watch options) to the Go adapter. The adapter sends the catalog title/year, not a user history or review, to TMDB. Current offerings are not promised, and stale results are excluded. API access without a live key has been tested with mocked responses only; actual access, metadata correctness and embeddability depend on the provider. The offline app makes no external requests; a trailer iframe loads only after explicit play.
 
 ## Verification
 
 ```bash
 npm test
+go test -race ./...
 npm run build
 # optional local browser test: python -m pip install playwright; python -m playwright install chromium
 python tests/browser_smoke.py
 ```
 
-The Node suite tests parser, runtime boundaries, constraints, recommendation reasoning, reimport/undo/conflicts, safe ZIP handling and mocked TMDB API. Browser smoke covers actual UI, persistence, import, offline, viewport layout and privacy. Results are engineering tests, not measured recommender quality or production performance.
+The JavaScript suite tests parser, runtime boundaries, constraints, recommendation reasoning, reimport/undo/conflicts, safe ZIP handling and motion. Go tests use a local mock upstream to verify strict matching, artwork caching, concurrent deduplication, auth, redirect rejection, response bounds and rate limits; no live credential is needed. Browser smoke covers actual UI, persistence, import, offline, viewport layout and privacy. Results are engineering tests, not measured recommender quality or production performance.
 
 ## Next steps (not shipped)
 
@@ -72,8 +69,53 @@ options remain separately verified via the existing movie-details adapter.
 Never put the token into the browser bundle, client configs or repository.
 
 Run `npm test`, `tests/browser_smoke.py`, and `tests/motion_artwork_smoke.py`
-with Playwright and Pillow installed. The latter intercepts its network for
+with Playwright and Pillow installed. For both browser suites, provide the compiled Go executable path in `MOVIO_TEST_BINARY` (absolute path). The latter intercepts its network for
 synthetic image fixtures and exercises real CDP touch events, lazy artwork,
 cancellation, pass/undo, navigation and reduced motion. The prior standalone
 Android pilot is still offline-only; this branch is for web design review,
 not an Android or public production release.
+
+
+### Go deployment / security boundary
+
+`go build -trimpath -o movio .` produces one executable with the curated app.
+For a small private preview, use an owner-controlled HTTPS tunnel or a host
+that accepts a Go binary; keep the service private and inject the token and
+password at runtime. The server defaults to loopback. Set HOST only as the
+chosen host requires; token-enabled startup fails closed without a password
+unless explicitly running loopback-only development or the protected Vercel
+Preview mode described below.
+
+An authorized request can resolve only existing catalog IDs, not arbitrary
+search queries or URLs. Each matching result is cached for an hour, regional
+details for fifteen minutes. There is a per-peer budget, overall request
+budget, max five simultaneous provider requests and a seven-second upstream
+timeout. The server trusts the socket peer, not supplied forwarding headers.
+Metadata response bodies are bounded to 2 MiB. API responses are private,
+no-store; the token is never returned or logged.
+
+The allowlist is generated from the single frontend catalog. After changing
+`public/catalog.mjs`, run `npm run catalog:sync`; builds check drift. The
+Go backend replaces the Node HTTP server completely; JavaScript remains only
+for the browser UI and frontend/test tooling. Do not publish the private
+metadata-enabled preview or release an APK until the owner approves the UI.
+
+
+#### Personal Vercel Hobby preview
+
+The Go framework preset builds `main.go` + `go.mod`; the server listens on
+Vercel's PORT, with the frontend embedded. In your own Vercel project, enable
+**All Deployments + Vercel Authentication** and verify an anonymous browser
+is denied the homepage and each API route **before enabling TMDB**.
+
+Scope `TMDB_TOKEN` and `MOVIO_PLATFORM_PROTECTED=1` strictly to the Preview
+environment. This explicit opt-in works only when Vercel's runtime identifies
+itself as `VERCEL=1` and `VERCEL_ENV=preview`. It relies on Vercel's verified
+project-level owner access gate, avoiding a second login. A production
+runtime, other host or missing opt-in still requires a strong app-level
+preview password or loopback-only development. Never make a deployment
+public while metadata credentials remain configured. Secrets should be
+sensitive server-side environment variables, never source files. Verify the
+signed-out protections on every new deployment, including direct API paths,
+then test real artwork from your signed-in personal account. The in-memory
+limits/cache are per function process/instance, not a cross-instance quota.
