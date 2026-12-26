@@ -71,8 +71,8 @@ func TestPrivatePreviewGate(t *testing.T) {
 	}
 }
 
-const matchJSON = `{"results":[{"id":1,"title":"Arrival","original_title":"Arrival","release_date":"2016-11-01","original_language":"en","poster_path":"/fixture.jpg","backdrop_path":"https://evil.invalid/fake.png"},{"id":2,"title":"Arrival","release_date":"1996-01-01","original_language":"en"}]}`
-const detailJSON = `{"id":1,"poster_path":"/fixture.jpg","backdrop_path":"/fixture2.jpg","videos":{"results":[{"official":false,"site":"YouTube","type":"Trailer","key":"12345678901"},{"official":true,"site":"YouTube","type":"Trailer","key":"invalid"},{"official":true,"site":"YouTube","type":"Trailer","key":"abcdefghijk"}]},"watch/providers":{"results":{"IN":{"link":"https://www.themoviedb.org/movie/1/watch","flatrate":[{"provider_name":"Fixture provider"}]}}}}`
+const matchJSON = `{"results":[{"id":1,"title":"Arrival","original_title":"Arrival","release_date":"2016-11-01","original_language":"en","poster_path":"/fixture.jpg","backdrop_path":"https://evil.invalid/fake.png","vote_average":8.2,"vote_count":300},{"id":2,"title":"Arrival","release_date":"1996-01-01","original_language":"en"}]}`
+const detailJSON = `{"id":1,"poster_path":"/fixture.jpg","backdrop_path":"/fixture2.jpg","vote_average":8.3,"vote_count":360,"credits":{"cast":[{"id":10,"name":"Fixture actor","character":"Lead","profile_path":"/fixture-head.jpg"},{"id":11,"name":"Actor without photo","profile_path":"https://evil.invalid/x.jpg"}]},"videos":{"results":[{"official":false,"site":"YouTube","type":"Trailer","key":"12345678901"},{"official":true,"site":"YouTube","type":"Trailer","key":"invalid"},{"official":true,"site":"YouTube","type":"Trailer","key":"abcdefghijk"}]},"watch/providers":{"results":{"IN":{"link":"https://www.themoviedb.org/movie/1/watch","flatrate":[{"provider_name":"Fixture provider"}]}}}}`
 
 func TestVerifiedMetadataArtworkAndCache(t *testing.T) {
 	var calls atomic.Int32
@@ -88,7 +88,7 @@ func TestVerifiedMetadataArtworkAndCache(t *testing.T) {
 			}
 			fmt.Fprint(w, matchJSON)
 		case "/movie/1":
-			if r.URL.Query().Get("append_to_response") != "videos,watch/providers" {
+			if r.URL.Query().Get("append_to_response") != "videos,watch/providers,credits" {
 				t.Error("invalid details query")
 			}
 			fmt.Fprint(w, detailJSON)
@@ -105,12 +105,18 @@ func TestVerifiedMetadataArtworkAndCache(t *testing.T) {
 	if code, _ := call(t, a, "/api/movie?id=arrival-2016&region=ZZ"); code != 400 {
 		t.Fatal(code)
 	}
-	if code, p := call(t, a, "/api/artwork?id=arrival-2016"); code != 200 || p["poster"] != "https://image.tmdb.org/t/p/w342/fixture.jpg" || p["backdrop"] != nil {
+	if code, p := call(t, a, "/api/artwork?id=arrival-2016"); code != 200 || p["poster"] != "https://image.tmdb.org/t/p/w342/fixture.jpg" || p["backdrop"] != nil || p["score"].(map[string]any)["value"] != 8.2 {
 		t.Fatal(code, p)
 	}
 	if code, p := call(t, a, "/api/movie?id=arrival-2016&region=IN"); code != 200 || p["trailer"] != "abcdefghijk" || p["backdrop"] != "https://image.tmdb.org/t/p/w780/fixture2.jpg" || p["link"] != "https://www.themoviedb.org/movie/1/watch" || len(p["offers"].([]any)) != 1 {
 		t.Fatal(code, p)
 	}
+	_, p := call(t, a, "/api/movie?id=arrival-2016&region=IN")
+	cast := p["cast"].([]any)
+	if len(cast) != 2 || cast[0].(map[string]any)["profile"] != "https://image.tmdb.org/t/p/w185/fixture-head.jpg" || cast[1].(map[string]any)["profile"] != nil || p["score"].(map[string]any)["value"] != 8.3 {
+		t.Fatal(p)
+	}
+
 	for i := 0; i < 20; i++ {
 		call(t, a, "/api/artwork?id=arrival-2016")
 		call(t, a, "/api/movie?id=arrival-2016&region=IN")
@@ -252,7 +258,7 @@ func TestPinnedArrivalRevalidatesIdentityAndRegionalYear(t *testing.T) {
 				switch r.URL.Query().Get("append_to_response") {
 				case "credits,release_dates":
 					fmt.Fprint(w, test.record)
-				case "videos,watch/providers":
+				case "videos,watch/providers,credits":
 					fmt.Fprint(w, strings.Replace(detailJSON, `"id":1`, `"id":329865`, 1))
 				default:
 					t.Error("unexpected append")

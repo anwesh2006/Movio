@@ -9,7 +9,8 @@ const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const icon=(name,size=22)=>'<svg width="'+size+'" height="'+size+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+({discover:'<circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5 5-2Z"/>',search:'<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/>',library:'<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 3v18M17 3v18M3 8h4m-4 8h4M17 8h4m-4 8h4"/>',profile:'<circle cx="12" cy="7.5" r="3.5"/><path d="M4 21v-2a8 8 0 0 1 16 0v2H4Z"/>',filter:'<path d="M3 6h18M3 12h18M3 18h18"/><circle cx="8" cy="6" r="2" fill="#000000"/><circle cx="15" cy="12" r="2" fill="#000000"/><circle cx="10" cy="18" r="2" fill="#000000"/>',back:'<path d="m15 5-7 7 7 7M8 12h13"/>',check:'<path d="m5 12 4 4L19 6"/>',x:'<path d="m6 6 12 12M18 6 6 18"/>',bookmark:'<path d="M6 4h12v17l-6-4-6 4V4Z"/>',play:'<path d="m9 5 11 7-11 7V5Z" fill="currentColor" stroke="none"/>',file:'<path d="M6 3h7l5 5v13H6zM13 3v6h5M9 13h6M9 17h6"/>',plus:'<path d="M12 5v14M5 12h14"/>'}[name]||'')+'</svg>';
 let state=initialState(),storageOK=true;
 try{const saved=JSON.parse(localStorage.getItem(KEY)||'null');if(saved?.version===1&&saved.profile&&saved.library&&Array.isArray(saved.imports)){state={...saved,profile:{...emptyProfile(),...saved.profile}};}}catch{storageOK=false;}
-let page='discover',detailId=null,backPage='discover',detailReason=[],query='',intent=blankIntent(),session={passed:[],taken:[],interested:[]},lastSwipe=null,libraryTab='watched',libraryQuery='',searchQuery='',filterOpen=false,profileEditing=false,importEntries=null,importPreview=null,importFileName='',includeNotes=false,importError='',importSummary=null,importBusy=false,config=false,providerCache={},providerLoading=false,activeTrailer=false;
+let page='discover',detailId=null,backPage='discover',detailReason=[],query='',intent=blankIntent(),session={passed:[],taken:[],interested:[]},lastSwipe=null,libraryTab='watched',libraryQuery='',searchQuery='',filterOpen=false,profileEditing=false,importEntries=null,importPreview=null,importFileName='',includeNotes=false,importError='',importSummary=null,importBusy=false,config=false,providerCache={},activeTrailer=false;
+const providerPending=new Set();
 let currentPick=null,toastTimer;const profileExpanded=new Set();
 const showToast=s=>{const t=$('#toast');t.textContent=s;t.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>{t.hidden=true},3500);};
 function save(){try{localStorage.setItem(KEY,JSON.stringify(state));storageOK=true;return true;}catch{storageOK=false;showToast('Could not save to this browser. Export before closing.');return false;}}
@@ -19,31 +20,39 @@ const btn=(label,action,cls='',id='',attrs='')=>'<button type="button" class="'+
 const link=(label,href,cls='')=>'<a class="'+cls+'" href="'+esc(href)+'" target="_blank" rel="noopener noreferrer">'+label+'</a>';
 const initials=f=>f.title.split(/\s+/).filter(x=>!/^(the|a|of|and|in)$/i.test(x)).slice(0,3).map(x=>x[0]).join('').toUpperCase();
 const artState=new Map();let artQueue=[],artActive=0,artObserver=null;
-const imageUrl=u=>typeof u==='string'&&/^https:\/\/image\.tmdb\.org\/t\/p\/(w342|w780)\/[A-Za-z0-9_.-]+\.(jpg|jpeg|png|webp)$/i.test(u)?u:null;
+const imageUrl=u=>typeof u==='string'&&/^https:\/\/image\.tmdb\.org\/t\/p\/(w185|w342|w780)\/[A-Za-z0-9_.-]+\.(jpg|jpeg|png|webp)$/i.test(u)?u:null;
 function artwork(f,kind){
  const cls=kind==='poster'?'poster':'artwork-stage';
  return '<div class="'+cls+'" data-art-id="'+esc(f.id)+'" data-art-kind="'+kind+'" data-art-state="idle"><div class="art-fallback" aria-hidden="true"><span class="art-initial">'+esc(initials(f))+'</span><small>'+f.year+'</small></div><div class="art-skeleton" aria-hidden="true"></div></div>';
 }
 function poster(f){return artwork(f,'poster');}
-function hero(f,details=false){
+function hero(f,details=false,deck=false){
  const p=providerCache[f.id],trail=p?.trailer;
- return '<div class="hero">'+artwork(f,'backdrop')+(details&&activeTrailer&&trail?'<iframe title="Official trailer of '+esc(f.title)+'" src="https://www.youtube-nocookie.com/embed/'+esc(trail)+'" allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>':trail?btn(icon('play',25)+'<span>Play official trailer</span>',details?'play':'details-play','play-trailer',f.id):'<span class="art-caption">'+(config?(details?'Check trailer below':'Trailer availability · view details'):'Trailer unavailable offline')+'</span>')+'</div>';
+ return '<div class="hero'+(deck?' ticket-media':'')+'">'+artwork(f,deck?'deck-poster':'backdrop')+(details&&activeTrailer&&trail?'<iframe title="Official trailer of '+esc(f.title)+'" src="https://www.youtube-nocookie.com/embed/'+esc(trail)+'" allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>':trail?btn(icon('play',25)+'<span>Play official trailer</span>',details?'play':'details-play','play-trailer',f.id):'<span class="art-caption">'+(config?(details?'Check trailer below':'Trailer availability · view details'):'Trailer unavailable offline')+'</span>')+'</div>';
 }
 function artNodes(id){return [...main.querySelectorAll('[data-art-id]')].filter(el=>el.dataset.artId===id);}
+const goodScore=s=>s&&Number.isFinite(s.value)&&s.value>0&&s.value<=10&&Number.isInteger(s.count)&&s.count>0;
+function scoreText(id){const score=providerCache[id]?.score||artState.get(id)?.score;
+ if(goodScore(score))return '★ '+score.value.toFixed(1)+' / 10 · TMDB';
+ const my=state.library[id]?.rating;return my?'★ '+my.toFixed(1)+' / 5 · Your rating':'';
+}
+function scoreMarkup(id){const text=scoreText(id);return '<p class="film-score" data-score-id="'+esc(id)+'">'+esc(text)+'</p>';}
+function patchScore(id){for(const el of main.querySelectorAll('[data-score-id]'))if(el.dataset.scoreId===id){const text=scoreText(id);el.textContent=text;}}
 function setArtCaption(el,loaded){
- if(el.dataset.artKind!=='backdrop')return;
+ if(el.dataset.artKind==='poster')return;
  const cap=el.parentElement?.querySelector('.art-caption');if(!cap)return;
- const inDeck=!!el.closest('.swipe-stack');cap.textContent=loaded?(inDeck?'TMDB artwork · trailer in details':'Artwork via TMDB'):config?(inDeck?'Artwork unavailable · check trailer in details':'Artwork unavailable · check trailer below'):'Artwork & trailer unavailable offline';
+ const inDeck=el.dataset.artKind==='deck-poster';cap.textContent=loaded?'Artwork via TMDB':config?(inDeck?'Poster unavailable':'Artwork unavailable · check trailer below'):'Artwork unavailable offline';
 }
 function patchArt(el){
  const id=el.dataset.artId,entry=artState.get(id),detail=providerCache[id];
  const poster=imageUrl(detail?.poster)||imageUrl(entry?.poster),backdrop=imageUrl(detail?.backdrop)||imageUrl(entry?.backdrop);
- const url=el.dataset.artKind==='poster'?poster:(backdrop||poster),old=el.querySelector('img');
+ const isDeck=el.dataset.artKind==='deck-poster',isPoster=el.dataset.artKind==='poster';
+ const url=isPoster?poster:isDeck?(poster||backdrop):(backdrop||poster),old=el.querySelector('img');
  if(!url){
   if(old)old.remove();el.dataset.artState=entry?.status==='loading'||entry?.status==='queued'?'loading':'unavailable';if(el.dataset.artState==='loading'){const cap=el.parentElement?.querySelector('.art-caption');if(cap)cap.textContent='Loading artwork…';}else setArtCaption(el,false);return;
  }
  if(old?.getAttribute('src')===url)return;
- if(old)old.remove();const img=document.createElement('img');img.alt='';img.decoding='async';img.draggable=false;img.className='film-artwork'+(el.dataset.artKind!=='poster'&&!backdrop?' poster-as-backdrop':'');
+ if(old)old.remove();const img=document.createElement('img');img.alt='';img.decoding='async';img.draggable=false;img.className='film-artwork'+(!isDeck&&!isPoster&&!backdrop?' poster-as-backdrop':isDeck&&!poster?' backdrop-as-poster':'');
  el.dataset.artState='loading';
  img.addEventListener('load',()=>{if(!el.contains(img))return;el.dataset.artState='loaded';setArtCaption(el,true);if(!reducedMotion())spring(0,1,{precision:.015,update:v=>{img.style.opacity=String(Math.max(0,Math.min(1,v)));},done:()=>{img.style.opacity='';}});},{once:true});
  img.addEventListener('error',()=>{if(el.contains(img)){img.remove();el.dataset.artState='unavailable';setArtCaption(el,false);}},{once:true});
@@ -54,9 +63,9 @@ function pumpArt(){
   const id=artQueue.shift(),nodes=artNodes(id);if(!nodes.length){artState.delete(id);continue;}
   artActive++;artState.set(id,{status:'loading'});nodes.forEach(patchArt);
   fetch('./api/artwork?id='+encodeURIComponent(id),{cache:'no-store'}).then(r=>{if(!r.ok)throw Error();return r.json();})
-   .then(d=>artState.set(id,{status:'ready',poster:imageUrl(d.poster),backdrop:imageUrl(d.backdrop)}))
+   .then(d=>artState.set(id,{status:'ready',poster:imageUrl(d.poster),backdrop:imageUrl(d.backdrop),score:goodScore(d.score)?d.score:null}))
    .catch(()=>artState.set(id,{status:'error',retryAt:Date.now()+60000}))
-   .finally(()=>{artActive--;artNodes(id).forEach(patchArt);pumpArt();});
+   .finally(()=>{artActive--;artNodes(id).forEach(patchArt);patchScore(id);pumpArt();});
  }
 }
 function requestArt(el){
@@ -71,7 +80,7 @@ function observeArtwork(){
  artObserver?.disconnect();
  if(config&&'IntersectionObserver'in window)artObserver=new IntersectionObserver(entries=>{for(const e of entries)if(e.isIntersecting){artObserver.unobserve(e.target);requestArt(e.target);}}, {rootMargin:'100px'});
  for(const el of main.querySelectorAll('[data-art-id]')){
-  patchArt(el);
+  patchArt(el);patchScore(el.dataset.artId);
   if(config){if(artObserver)artObserver.observe(el);else if(el.getBoundingClientRect().top<innerHeight+100)requestArt(el);}
  }
 }
@@ -129,7 +138,7 @@ function headerRender(){
  header.innerHTML=btn(icon('back')+'<span>'+esc(page==='import'?'Profile':backPage==='library'?'My Movies':backPage==='search'?'Search':backPage==='profile'?'Profile':'Discover')+'</span>','back','back-link')+'<h1>'+label+'</h1><span></span>';
  }else{
  const label={discover:'Movio',search:'Search',library:'My Movies',profile:'Taste Profile'}[page];
- header.innerHTML='<h1 class="'+(page==='discover'?'wordmark':'')+'">'+label+(page==='discover'?'<span>.</span>':'')+'</h1>'+(page==='discover'?btn(icon('filter'),'filters','icon-btn','','aria-label="Edit filters"'):'<span class="local-badge"><i></i> Local</span>');
+ header.innerHTML=(page==='discover'&&lastSwipe?btn('Undo','undo','text-button deck-undo','','aria-label="Undo last choice"'):'')+'<h1 class="'+(page==='discover'?'wordmark':'')+'">'+label+(page==='discover'?'<span>.</span>':'')+'</h1>'+(page==='discover'?btn(icon('filter'),'filters','icon-btn','','aria-label="Edit filters"'):'<span class="local-badge"><i></i> Local</span>');
  }
  const current=page==='details'?backPage:page==='import'?'profile':page;
  nav.innerHTML=[['discover','Discover'],['search','Search'],['library','My Movies'],['profile','Profile']].map(([p,label])=>btn(icon(p)+'<span>'+label+'</span>','nav',current===p?'nav-item active':'nav-item',p,current===p?'aria-current="page"':'')).join('');
@@ -154,9 +163,14 @@ function discover(){
  if(intent.warnings.length)body+='<div class="notice" role="status">'+intent.warnings.map(x=>'<div>'+esc(x)+'</div>').join('')+'</div>';
  body+='<div class="section-head eyebrow"><span>Tonight’s picks</span><span>'+deck.length+' in this batch</span></div>';
  if(!currentPick){body+='<section class="empty panel"><h2>No matches right now</h2><p>All selected restrictions are still active. Try a different mood, review your filters, or restart the passed films.</p><div class="stack">'+btn('Review filters','filters','primary full')+btn('Restart this session','restart','secondary full')+btn('Clear tonight’s filters','clear-intent','text-button')+'</div></section>'}
- else{const {film:f,reasons}=currentPick,next=deck[1]?.film;
- const behind='<div class="next-preview" inert aria-hidden="true">'+(next?hero(next)+'<div class="movie-info"><h2>'+esc(next.title)+'</h2><p class="meta">'+esc(meta(next))+'</p></div>':'<div class="preview-end">End of this batch</div>')+'</div>';
- body+='<div class="swipe-stack">'+behind+'<article class="movie-card" id="swipe-card" aria-label="Recommendation: '+esc(f.title)+'">'+hero(f)+'<span class="swipe-hint" aria-hidden="true"></span><div class="movie-info"><button type="button" data-action="details" data-id="'+f.id+'" class="title-button"><h2>'+esc(f.title)+'</h2><span aria-hidden="true">↗</span></button><p class="meta">'+esc(meta(f))+'</p><p class="synopsis">'+esc(f.description)+'</p><div class="reason"><strong>Why this:</strong> '+esc(reasons.join(' '))+'</div></div></article></div><div class="actions two">'+btn(icon('x',20)+' Pass','pass','secondary',f.id)+btn(icon('check',20)+' Interested','interested','primary',f.id)+'</div><div class="under-actions"><span>Swipe or use the buttons</span>'+btn('Undo last choice','undo','text-button','',lastSwipe?'':'disabled')+'</div>';}
+ else{
+ const {film:f,reasons}=currentPick,next=deck[1]?.film,third=deck[2]?.film;
+ const genresLine=film=>'<div class="ticket-genres">'+film.genres.slice(0,3).map(g=>'<span>'+esc(g)+'</span>').join('')+'</div>';
+ const side=(film,direction)=>film?'<div class="deck-peek '+direction+'" inert aria-hidden="true">'+artwork(film,'deck-poster')+'</div>':'';
+ const behind='<div class="next-preview ticket-card" inert aria-hidden="true">'+(next?hero(next,false,true)+'<div class="movie-info"><h2>'+esc(next.title)+'</h2>'+genresLine(next)+'<p class="ticket-meta">'+next.year+' · '+fmtRuntime(next.runtime)+'</p></div>':'<div class="preview-end">End of this batch</div>')+'</div>';
+ body+='<div class="swipe-stack">'+side(third,'peek-left')+side(next,'peek-right')+behind+'<article class="movie-card ticket-card" id="swipe-card" aria-label="Recommendation: '+esc(f.title)+'">'+hero(f,false,true)+'<span class="swipe-hint" aria-hidden="true"></span><div class="movie-info"><button type="button" data-action="details" data-id="'+f.id+'" class="title-button"><h2>'+esc(f.title)+'</h2><span aria-hidden="true">↗</span></button>'+genresLine(f)+'<p class="ticket-meta">'+esc(f.year+' · '+fmtRuntime(f.runtime)+' · '+languages[f.language])+'</p>'+scoreMarkup(f.id)+'<div class="actions two">'+btn(icon('x',18)+' Pass','pass','secondary ticket-pass',f.id)+btn(icon('check',18)+' Interested','interested','primary ticket-yes',f.id)+'</div></div></article></div><div class="under-actions"><span>Swipe or use the buttons</span></div><section class="pick-context"><div class="reason"><strong>Why this:</strong> '+esc(reasons.join(' '))+'</div><p class="synopsis">'+esc(f.description)+'</p></section>';
+ }
+
  body+='<p class="footnote">Curated starter catalog · '+films.length+' films · Ratings and notes stay on this device.' + (config?' Artwork lookups use movie IDs only.':'') + '</p>';main.innerHTML=body;
  const card=$('#swipe-card');if(card)attachSwipe(card,currentPick.film.id);
 }
@@ -178,17 +192,47 @@ function libraryPage(){
  renderLibraryResults();$('#library-search').addEventListener('input',e=>{libraryQuery=e.target.value;renderLibraryResults();});
 }
 function renderLibraryResults(){const fs=searchFilms(libraryQuery).filter(f=>libraryTab==='ratings'?state.library[f.id]?.rating:state.library[f.id]?.[libraryTab]).sort((a,b)=>(state.library[b.id]?.updatedAt||'').localeCompare(state.library[a.id]?.updatedAt||''));$('#library-list').innerHTML=rows(fs,{library:true});observeArtwork();}
+function providerInFlight(id){return providerPending.has(id+'|'+state.profile.region);}
+function providerFresh(p){return p?.region===state.profile.region&&!p.error&&Date.now()-Date.parse(p.checkedAt)<15*60*1000;}
+function castSection(f){
+ const p=providerCache[f.id],people=Array.isArray(p?.cast)?p.cast.filter(v=>typeof v.name==='string'&&v.name.trim()).slice(0,8):[];
+ if(!people.length)return config&&providerInFlight(f.id)?'<p class="muted cast-loading">Checking cast…</p>':'';
+ return '<div class="section-head"><h3>Cast</h3><span class="muted cast-credit">TMDB</span></div><div class="cast-strip" tabindex="0" role="list" aria-label="Cast">'+people.map(person=>{
+  const photo=imageUrl(person.profile);
+  return '<div class="cast-card" role="listitem"><div class="cast-photo"><span class="cast-initial" aria-hidden="true">'+esc(person.name.trim().split(/\s+/).slice(0,2).map(v=>v[0]).join('').toUpperCase())+'</span>'+(photo?'<img class="cast-image" src="'+esc(photo)+'" alt="" loading="lazy">':'')+'</div><strong>'+esc(person.name)+'</strong><small>'+esc(person.character||'')+'</small></div>';
+ }).join('')+'</div>';
+}
+function watchSection(f){
+ const p=providerCache[f.id],fresh=providerFresh(p),offers=fresh&&Array.isArray(p.offers)?p.offers:[],offersLink=fresh?p.link:null,loading=providerInFlight(f.id);
+ let status='';
+ if(loading)status='<p class="muted">Checking approved metadata provider…</p>';
+ else if(p?.region===state.profile.region&&p?.error)status='<p class="muted">'+esc(p.error)+'</p>';
+ else if(offers.length)status='<div class="offer-list">'+offers.map(o=>'<div class="offer"><strong>'+esc(o.name)+'</strong><span>'+esc(o.kind)+'</span></div>').join('')+'</div><p class="footnote">Availability by JustWatch via TMDB · Checked '+esc(new Date(p.checkedAt).toLocaleString())+'. Check the provider for final availability.</p>';
+ else if(config&&fresh)status='<p class="muted">No verified offers for '+esc(countries[state.profile.region]||state.profile.region)+'.</p>';
+ else status='<p class="muted">Live availability unavailable '+(config?'until checked.':'in this offline catalog. No streaming access is implied.')+'</p>';
+ return '<h3>Where to watch · '+esc(countries[state.profile.region]||state.profile.region)+'</h3>'+status+(config?btn('Check trailer & availability','provider','secondary full',f.id,loading?'disabled':''):'')+(offers.length&&offersLink?link(icon('play',20)+' Check watching options',offersLink,'primary full'):'')+(p?.trailer?'<p class="footnote">Trailer source: official YouTube listing via TMDB.</p>':'');
+}
+function patchCastImages(){for(const img of main.querySelectorAll('.cast-image'))if(!img.dataset.bound){img.dataset.bound='1';img.addEventListener('error',()=>img.remove(),{once:true});if(img.complete&&!img.naturalWidth)img.remove();}}
+function patchDetailsMetadata(id){
+ if(page!=='details'||detailId!==id)return;
+ const f=byId(id);if(!f)return;
+ const heroHost=$('#detail-media'),castHost=$('#detail-cast'),whereHost=$('#detail-where');
+ if(heroHost&&!activeTrailer){
+  const playable=!!providerCache[id]?.trailer,control=heroHost.querySelector('.play-trailer,.art-caption');
+  if(control&&playable!==control.classList.contains('play-trailer')){
+   control.outerHTML=playable?btn(icon('play',25)+'<span>Play official trailer</span>','play','play-trailer',id):'<span class="art-caption">Check trailer below</span>';
+  }
+ }
+ if(castHost){castHost.innerHTML=castSection(f);castHost.hidden=!castHost.textContent.trim();}
+ if(whereHost)whereHost.innerHTML=watchSection(f);
+ patchScore(id);observeArtwork();patchCastImages();
+}
 function detailsPage(){
  const f=byId(detailId);if(!f){page=backPage;render();return;}
- const p=providerCache[f.id],r=state.library[f.id]||{},reasons=detailReason.length?detailReason:rankedDeck({...blankIntent(),rewatch:true},state,{},[f],1)[0]?.reasons||[];
- const fresh=p?.region===state.profile.region&&Date.now()-Date.parse(p.checkedAt)<15*60*1000;const offers=fresh?p.offers:[];const offersLink=fresh?p.link:null;
- let status='';
- if(providerLoading)status='<p class="muted">Checking approved metadata provider…</p>';
- else if(p?.error)status='<p class="muted">'+esc(p.error)+'</p>';
- else if(offers?.length)status='<div class="offer-list">'+offers.map(o=>'<div class="offer"><strong>'+esc(o.name)+'</strong><span>'+esc(o.kind)+'</span></div>').join('')+'</div><p class="footnote">Availability by JustWatch via TMDB · Checked '+esc(new Date(p.checkedAt).toLocaleString())+'. Check the provider for final availability.</p>';
- else if(config&&p&&fresh)status='<p class="muted">No verified offers for '+esc(countries[state.profile.region]||state.profile.region)+'.</p>';
- else status='<p class="muted">Live availability unavailable '+(config?'until checked.':'in this offline catalog. No streaming access is implied.')+'</p>';
- main.innerHTML=hero(f,true)+'<section class="detail-title"><h2>'+esc(f.title)+'</h2><p class="meta">'+esc(meta(f))+'</p><p class="meta">Directed by '+esc(f.director)+'</p><p class="synopsis">'+esc(f.description)+'</p></section>'+(reasons.length?'<section class="panel reason-box"><h3>Why Movio recommended this</h3><p>'+esc(reasons.join(' '))+'</p></section>':'')+'<section class="where"><h3>Where to watch · '+esc(countries[state.profile.region]||state.profile.region)+'</h3>'+status+(config?btn('Check trailer & availability','provider','secondary full',f.id,providerLoading?'disabled':''):'')+(offers?.length&&offersLink?link(icon('play',20)+' Check watching options',offersLink,'primary full'):'')+(p?.trailer?'<p class="footnote">Trailer source: official YouTube listing via TMDB.</p>':'')+'</section><div class="stack">'+btn(icon('bookmark',20)+(r.watchlist?' Saved to watchlist · Remove':' Save to Watchlist'),'watchlist',r.watchlist?'secondary full':'primary full',f.id)+btn(icon('check',20)+(r.watched?' Marked watched · Undo':' Mark as watched (unrated)'),'watched','secondary full',f.id)+'</div><section class="panel library-edit"><h3>Your diary</h3><form id="movie-form"><div class="field-grid"><label>Your rating<select name="rating">'+selectOptions([['','Unrated'],...Array.from({length:10},(_,i)=>[(i+1)/2,(i+1)/2+' / 5'])],r.rating??'')+'</select></label><label>Log a watch date<input name="date" type="date" max="'+new Date().toISOString().slice(0,10)+'" value=""></label></div>'+(r.watchDates?.length?'<div class="date-list">'+r.watchDates.map(d=>'<span>'+esc(d)+' '+btn('×','delete-date','text-button',d,'aria-label="Remove watch date '+esc(d)+'"')+'</span>').join('')+'</div>':'')+'<label>Private notes<textarea name="review" rows="3" maxlength="10000" placeholder="What stood out to you?">'+esc(r.review||'')+'</textarea></label><button type="submit" class="secondary full">Save diary entry</button></form><div class="section-head">'+btn(r.hidden?'Allow recommendations again':'Never recommend this film','hide','text-button',f.id)+btn(state.profile.favorites.includes(f.id)?'Remove favorite':'Add favorite','favorite','text-button',f.id)+'</div></section>';
+ const r=state.library[f.id]||{},reasons=detailReason.length?detailReason:rankedDeck({...blankIntent(),rewatch:true},state,{},[f],1)[0]?.reasons||[];
+ const cast=castSection(f);
+ main.innerHTML='<section class="detail-cover"><div id="detail-media">'+hero(f,true)+'</div><div class="detail-title"><h2>'+esc(f.title)+'</h2><p class="meta">'+esc(f.year+' · '+fmtRuntime(f.runtime)+' · '+languages[f.language])+'</p><div class="detail-genres">'+f.genres.map(g=>'<span>'+esc(g)+'</span>').join('')+'</div>'+scoreMarkup(f.id)+'<p class="meta director-credit">Directed by '+esc(f.director)+'</p></div></section><p class="synopsis detail-synopsis">'+esc(f.description)+'</p><div class="stack detail-actions">'+btn(icon('bookmark',20)+(r.watchlist?' Saved to watchlist · Remove':' Save to Watchlist'),'watchlist',r.watchlist?'secondary full':'primary full',f.id)+btn(icon('check',20)+(r.watched?' Marked watched · Undo':' Mark as watched (unrated)'),'watched','secondary full',f.id)+'</div><section id="detail-cast" class="cast-section" '+(!cast?'hidden':'')+'>'+cast+'</section>'+(reasons.length?'<section class="panel reason-box"><h3>Why Movio recommended this</h3><p>'+esc(reasons.join(' '))+'</p></section>':'')+'<section class="where" id="detail-where">'+watchSection(f)+'</section><section class="panel library-edit"><h3>Your diary</h3><form id="movie-form"><div class="field-grid"><label>Your rating<select name="rating">'+selectOptions([['','Unrated'],...Array.from({length:10},(_,i)=>[(i+1)/2,(i+1)/2+' / 5'])],r.rating??'')+'</select></label><label>Log a watch date<input name="date" type="date" max="'+new Date().toISOString().slice(0,10)+'" value=""></label></div>'+(r.watchDates?.length?'<div class="date-list">'+r.watchDates.map(d=>'<span>'+esc(d)+' '+btn('×','delete-date','text-button',d,'aria-label="Remove watch date '+esc(d)+'"')+'</span>').join('')+'</div>':'')+'<label>Private notes<textarea name="review" rows="3" maxlength="10000" placeholder="What stood out to you?">'+esc(r.review||'')+'</textarea></label><button type="submit" class="secondary full">Save diary entry</button></form><div class="section-head">'+btn(r.hidden?'Allow recommendations again':'Never recommend this film','hide','text-button',f.id)+btn(state.profile.favorites.includes(f.id)?'Remove favorite':'Add favorite','favorite','text-button',f.id)+'</div></section>';
+ patchCastImages();
 }
 function profilePrefs(title,field,opts,p){
  const expanded=profileExpanded.has(field);const shown=expanded?opts:opts.filter(([id])=>p[field].includes(id));
@@ -216,21 +260,24 @@ function importPage(){
 }
 let selectedImportFile=null;
 function render({scroll=false,enter=false}={}){
- cancelSwipe();headerRender();({discover,search:searchPage,library:libraryPage,details:detailsPage,profile:profilePage,import:importPage})[page]();
+ cancelSwipe();main.dataset.page=page;main.parentElement.dataset.page=page;headerRender();({discover,search:searchPage,library:libraryPage,details:detailsPage,profile:profilePage,import:importPage})[page]();
  if(!storageOK){const b=document.createElement('p');b.className='notice';b.textContent='Browser storage unavailable. Your changes may be lost when you close the page.';main.prepend(b);}
  observeArtwork();if(scroll)window.scrollTo({top:0,behavior:'instant'});if(enter)enterView(main);
 }
 function goto(p){page=p;filterOpen=false;activeTrailer=false;render({scroll:true,enter:true});}
-function openDetails(id,play=false){const f=byId(id);if(!f)return;backPage=page==='details'?backPage:page;detailReason=currentPick?.film.id===id?currentPick.reasons:[];detailId=id;activeTrailer=play;page='details';render({scroll:true,enter:true});}
+function openDetails(id,play=false){const f=byId(id);if(!f)return;backPage=page==='details'?backPage:page;detailReason=currentPick?.film.id===id?currentPick.reasons:[];detailId=id;activeTrailer=play;page='details';render({scroll:true,enter:true});if(config)loadProvider(id,{auto:true});}
 function resetSession(){session={passed:[],taken:[],interested:[]};lastSwipe=null;}
 function changeIntent(){resetSession();render();}
 function updateFilm(id,patch){updateLibrary(state,id,patch);save();}
-async function loadProvider(id){
- if(!config||providerLoading)return;
- const region=state.profile.region;providerLoading=true;render();
- try{const response=await fetch('./api/movie?id='+encodeURIComponent(id)+'&region='+encodeURIComponent(region),{cache:'no-store'});if(!response.ok)throw Error('Provider unavailable. Try again later.');const data=await response.json();providerCache[id]=data;}
- catch(e){providerCache[id]={error:'Could not verify current trailer or availability.',region};}
- providerLoading=false;if(page==='details'&&detailId===id)render();
+async function loadProvider(id,{auto=false}={}){
+ if(!config)return;
+ const region=state.profile.region,key=id+'|'+region;
+ if(providerPending.has(key)||auto&&providerFresh(providerCache[id]))return;
+ providerPending.add(key);patchDetailsMetadata(id);
+ try{const response=await fetch('./api/movie?id='+encodeURIComponent(id)+'&region='+encodeURIComponent(region),{cache:'no-store'});if(!response.ok)throw Error('Provider unavailable. Try again later.');const data=await response.json();if(state.profile.region===region)providerCache[id]=data;}
+ catch(e){if(state.profile.region===region)providerCache[id]={error:'Could not verify current trailer or availability.',region};}
+ finally{providerPending.delete(key);}
+ if(state.profile.region===region){artNodes(id).forEach(patchArt);patchScore(id);patchDetailsMetadata(id);}
 }
 function act(action,id){
  switch(action){
@@ -289,5 +336,5 @@ document.addEventListener('submit',async e=>{
  }
 });
 installPressFeedback();render();
-fetch('./api/config',{cache:'no-store'}).then(r=>r.ok?r.json():{}).then(d=>{config=d.tmdb===true;if(page==='profile'||page==='details')render();else observeArtwork();}).catch(()=>{});
+fetch('./api/config',{cache:'no-store'}).then(r=>r.ok?r.json():{}).then(d=>{config=d.tmdb===true;if(page==='details'){patchDetailsMetadata(detailId);loadProvider(detailId,{auto:true});}else if(page==='profile')render();else observeArtwork();}).catch(()=>{});
 if(!document.documentElement.hasAttribute('data-apk')&&'serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});

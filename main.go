@@ -51,14 +51,16 @@ type film struct {
 	Aliases  []string
 }
 type searchFilm struct {
-	ID            int64  `json:"id"`
-	Adult         bool   `json:"adult"`
-	Title         string `json:"title"`
-	OriginalTitle string `json:"original_title"`
-	Language      string `json:"original_language"`
-	Date          string `json:"release_date"`
-	Poster        string `json:"poster_path"`
-	Backdrop      string `json:"backdrop_path"`
+	ID            int64   `json:"id"`
+	Adult         bool    `json:"adult"`
+	Title         string  `json:"title"`
+	OriginalTitle string  `json:"original_title"`
+	Language      string  `json:"original_language"`
+	Date          string  `json:"release_date"`
+	VoteAverage   float64 `json:"vote_average"`
+	VoteCount     int     `json:"vote_count"`
+	Poster        string  `json:"poster_path"`
+	Backdrop      string  `json:"backdrop_path"`
 }
 type searchResults struct {
 	Results    []searchFilm `json:"results"`
@@ -96,7 +98,35 @@ type watchResult struct {
 	Ads          []watchProvider `json:"ads"`
 	Free         []watchProvider `json:"free"`
 }
+type upstreamCast struct {
+	ID        int64  `json:"id"`
+	Name      string `json:"name"`
+	Character string `json:"character"`
+	Profile   string `json:"profile_path"`
+}
+type scoreRecord struct {
+	Value float64 `json:"value"`
+	Count int     `json:"count"`
+}
+type castRecord struct {
+	Name      string  `json:"name"`
+	Character string  `json:"character"`
+	Profile   *string `json:"profile"`
+}
+
+func realScore(value float64, count int) *scoreRecord {
+	if value > 0 && value <= 10 && count > 0 {
+		return &scoreRecord{value, count}
+	}
+	return nil
+}
+
 type upstreamMovie struct {
+	VoteAverage float64 `json:"vote_average"`
+	VoteCount   int     `json:"vote_count"`
+	Credits     struct {
+		Cast []upstreamCast `json:"cast"`
+	} `json:"credits"`
 	ID       int64  `json:"id"`
 	Poster   string `json:"poster_path"`
 	Backdrop string `json:"backdrop_path"`
@@ -108,21 +138,24 @@ type upstreamMovie struct {
 	} `json:"watch/providers"`
 }
 type artRecord struct {
-	Poster   *string `json:"poster"`
-	Backdrop *string `json:"backdrop"`
+	Score    *scoreRecord `json:"score"`
+	Poster   *string      `json:"poster"`
+	Backdrop *string      `json:"backdrop"`
 }
 type offer struct {
 	Name string `json:"name"`
 	Kind string `json:"kind"`
 }
 type movieRecord struct {
-	Region    string    `json:"region"`
-	CheckedAt time.Time `json:"checkedAt"`
-	Poster    *string   `json:"poster"`
-	Backdrop  *string   `json:"backdrop"`
-	Trailer   *string   `json:"trailer"`
-	Link      *string   `json:"link"`
-	Offers    []offer   `json:"offers"`
+	Score     *scoreRecord `json:"score"`
+	Cast      []castRecord `json:"cast"`
+	Region    string       `json:"region"`
+	CheckedAt time.Time    `json:"checkedAt"`
+	Poster    *string      `json:"poster"`
+	Backdrop  *string      `json:"backdrop"`
+	Trailer   *string      `json:"trailer"`
+	Link      *string      `json:"link"`
+	Offers    []offer      `json:"offers"`
 }
 type matchEntry struct {
 	at    time.Time
@@ -531,6 +564,7 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if v != nil {
 				out.Poster = checkedImage(v.Poster, "w342")
 				out.Backdrop = checkedImage(v.Backdrop, "w780")
+				out.Score = realScore(v.VoteAverage, v.VoteCount)
 			}
 			jsonResponse(w, 200, out)
 			return
@@ -557,13 +591,28 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var d upstreamMovie
-		e = a.upstream(r.Context(), "movie/"+strconv.FormatInt(found.ID, 10)+"?append_to_response=videos%2Cwatch%2Fproviders", &d)
+		e = a.upstream(r.Context(), "movie/"+strconv.FormatInt(found.ID, 10)+"?append_to_response=videos%2Cwatch%2Fproviders%2Ccredits", &d)
 		if e != nil || d.ID != found.ID {
 			problem(w, 502, "Could not verify metadata provider.")
 			return
 		}
 		at := time.Now().UTC()
-		out := movieRecord{Region: region, CheckedAt: at, Poster: checkedImage(d.Poster, "w342"), Backdrop: checkedImage(d.Backdrop, "w780"), Offers: []offer{}}
+		out := movieRecord{Region: region, CheckedAt: at, Poster: checkedImage(d.Poster, "w342"), Backdrop: checkedImage(d.Backdrop, "w780"), Offers: []offer{}, Cast: []castRecord{}, Score: realScore(d.VoteAverage, d.VoteCount)}
+		seenCast := map[int64]bool{}
+		for _, person := range d.Credits.Cast {
+			if len(out.Cast) >= 8 {
+				break
+			}
+			if person.ID <= 0 || seenCast[person.ID] {
+				continue
+			}
+			name := shortName(person.Name)
+			if name == "" {
+				continue
+			}
+			seenCast[person.ID] = true
+			out.Cast = append(out.Cast, castRecord{Name: name, Character: shortName(person.Character), Profile: checkedImage(person.Profile, "w185")})
+		}
 		for _, v := range d.Videos.Results {
 			if v.Official && v.Site == "YouTube" && v.Type == "Trailer" && trailerKey.MatchString(v.Key) {
 				s := v.Key

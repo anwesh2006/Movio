@@ -131,3 +131,23 @@ ambiguous searches verify at most four candidates by credits; if the initial
 year-scoped search finds none, exactly one title-only search is allowed before
 strict verification. A missing, contradictory, ambiguous or failed identity
 lookup never produces guessed art. Upstream requests remain bounded.
+
+### Cinematic poster-deck preview
+
+The private preview adapts the supplied movie-app reference into a monochrome
+portrait ticket: a single pale frame, actual catalog poster, genuine adjacent
+recommendations, title, genres, TMDB audience score when available and direct
+Pass/Interested controls. A compact height-aware version fits short devices;
+Undo appears in the header after a choice. Movie details use full-bleed
+artwork with edge fade, the verified official trailer, local diary/watchlist
+actions and a horizontal cast strip. Cast names and headshots are returned
+only from the same verified TMDB movie details response (at most eight).
+No watch, ticket or cast feature is fabricated. Metadata is loaded only for
+visible artwork or an opened film, and late metadata patches media/credits
+without destroying an unsaved diary draft. All scoring is explicitly labeled
+TMDB /10 or the viewer's local /5; unavailable scores are omitted.
+
+Run `tests/reference_layout_smoke.py` with the same Go binary environment as
+the browser smoke tests. It verifies real rendered layouts and touch targets
+at 320×640, 390×844, 430×932 and desktop, using intentionally labeled
+synthetic fixture media. Those fixture images are never shipped.

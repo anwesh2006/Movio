@@ -15,13 +15,14 @@ try:
  with sync_playwright() as p:
   browser=p.chromium.launch(executable_path=os.environ.get("CHROMIUM_EXECUTABLE"),args=["--no-sandbox"])
   page=browser.new_page(viewport={"width":390,"height":844},is_mobile=True,has_touch=True)
-  issues=[];calls=[];images=[]
+  issues=[];calls=[];images=[];pending_metadata=[]
   page.on("pageerror",lambda e:issues.append(str(e)))
   page.route("**/api/config",lambda r:r.fulfill(json={"tmdb":True}))
   def artwork(r):
    calls.append(r.request.url)
-   r.fulfill(json={"poster":"https://image.tmdb.org/t/p/w342/test-only.png","backdrop":"https://image.tmdb.org/t/p/w780/test-only.png"})
+   r.fulfill(json={"poster":"https://image.tmdb.org/t/p/w342/test-only.png","backdrop":"https://image.tmdb.org/t/p/w780/test-only.png","score":{"value":7.9,"count":321}})
   page.route("**/api/artwork?*",artwork)
+  page.route("**/api/movie?*",lambda r:pending_metadata.append(r))
   buf=io.BytesIO();Image.new("RGB",(640,360),(125,125,125)).save(buf,"PNG")
   def fixture(r):images.append(r.request.url);r.fulfill(content_type="image/png",body=buf.getvalue())
   page.route("https://image.tmdb.org/**",fixture)
@@ -40,6 +41,9 @@ try:
   page.goto(url)
   expect(page.locator("#swipe-card [data-art-state=loaded]")).to_be_visible()
   expect(page.locator("#swipe-card img")).to_be_visible()
+  expect(page.locator("#swipe-card .film-score")).to_have_text("★ 7.9 / 10 · TMDB")
+  assert page.locator("#swipe-card .hero").evaluate("e=>e.clientHeight/e.clientWidth")>1.35
+  assert page.locator(".deck-peek").count()>0
   first=title();before=page.locator("#swipe-card").bounding_box()
   trans,opacity=drag(-26,cancel=False)
   assert trans!="none" and opacity>0,(trans,opacity)
@@ -56,7 +60,24 @@ try:
   expect(page.locator("#swipe-card .title-button h2")).not_to_have_text(first)
   second=title();page.get_by_role("button",name="Undo last choice").click();expect(page.locator("#swipe-card .title-button h2")).to_have_text(first)
   drag(138);expect(page.get_by_role("heading",name="Movie Details")).to_be_visible()
-  expect(page.locator(".hero img")).to_be_visible()
+  expect(page.locator("#detail-media .hero img")).to_be_visible()
+  # Metadata auto-load must not erase a diary draft as the cast/trailer arrives.
+  page.locator("#movie-form textarea").fill("Synthetic unsaved draft")
+  for _ in range(30):
+   if pending_metadata:break
+   page.wait_for_timeout(100)
+  assert len(pending_metadata)==1
+  pending_metadata[0].fulfill(json={
+   "region":"IN","checkedAt":"2099-01-01T00:00:00Z",
+   "poster":"https://image.tmdb.org/t/p/w342/test-only.png",
+   "backdrop":"https://image.tmdb.org/t/p/w780/test-only.png",
+   "score":{"value":8.1,"count":500},"trailer":"abcdefghijk","offers":[],
+   "cast":[{"name":"Fixture Actor","character":"Lead","profile":"https://image.tmdb.org/t/p/w185/test-only.png"},{"name":"No-photo Actor","character":"Role","profile":None}]})
+  expect(page.locator(".cast-card")).to_have_count(2)
+  expect(page.locator(".cast-image").first).to_be_visible()
+  expect(page.locator("#movie-form textarea")).to_have_value("Synthetic unsaved draft")
+  expect(page.locator(".detail-title .film-score")).to_have_text("★ 8.1 / 10 · TMDB")
+  expect(page.get_by_role("button",name="Play official trailer")).to_be_visible()
   page.get_by_role("button",name="Save to Watchlist").click()
   page.get_by_role("button",name="Add favorite").click()
   page.get_by_role("navigation").get_by_role("button",name="My Movies").click()

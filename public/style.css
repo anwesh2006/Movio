@@ -144,3 +144,133 @@ main{padding:14px 16px 10px}
 
 /* Official provider mark in Credits only; not an application accent. */
 .tmdb-attribution-mark{width:92px;height:auto;margin:3px 0 8px}
+
+/* Cinematic portrait deck. Light frame is a deliberate information surface;
+   everything else stays Lights Out. Adjacent cards are real ranked films. */
+:root{--content:600px}
+.app[data-page="discover"] .header{display:grid;grid-template-columns:44px 1fr 44px}
+.app[data-page="discover"] .header .wordmark{grid-column:2;text-align:center}
+.app[data-page="discover"] .header .icon-btn{grid-column:3}
+main[data-page="discover"] .mood-box{margin-bottom:9px}
+main[data-page="discover"] .session-chips{margin-bottom:12px}
+main[data-page="discover"] .eyebrow{margin-bottom:12px}
+.swipe-stack{
+ --ticket-width:min(278px,max(222px,calc(100dvh * .30)),calc(100% - 48px));
+ --peek-width:clamp(28px,8vw,56px);
+ position:relative;isolation:isolate;overflow:clip;padding:0 0 1px;
+}
+.ticket-card{
+ width:var(--ticket-width);margin:0 auto;
+ border-radius:25px;background:#f0f0f0;color:#080808;
+ padding:10px 10px 12px;border:1px solid #d0d0d0;
+}
+.swipe-stack .movie-card.ticket-card{
+ z-index:2;background:#f0f0f0;overflow:hidden;
+ border:1px solid #d0d0d0;border-radius:25px;
+}
+.ticket-card .ticket-media{
+ width:100%;aspect-ratio:2/3;max-height:none;height:auto;
+ border-radius:17px!important;border:0!important;background:#101010;
+ touch-action:pan-y;
+}
+.ticket-media .film-artwork{object-fit:cover;object-position:center}
+.ticket-media .backdrop-as-poster{object-fit:contain;background:#141414}
+.ticket-media:has([data-art-state="loaded"])::after{display:none}
+.ticket-media:has([data-art-state="loaded"]) .art-caption{display:none}
+.ticket-media .art-caption{left:8px;bottom:7px;font-size:10px}
+.ticket-media .art-initial{font-size:52px}
+.ticket-card .movie-info{padding:12px 3px 0;text-align:center}
+.ticket-card .title-button{justify-content:center;gap:6px;color:#080808;padding:0 0 6px;min-height:32px}
+.ticket-card .title-button h2,.next-preview h2{font-size:22px;font-weight:760;line-height:1.1;text-align:center;overflow-wrap:anywhere}
+.ticket-card .title-button>span{font-size:13px;color:#555;align-self:center}
+.ticket-genres{display:flex;justify-content:center;flex-wrap:wrap;gap:4px;margin:5px 0}
+.ticket-genres span{font-size:10px;line-height:1.3;padding:4px 8px;border:1px solid #9a9a9a;border-radius:15px;font-weight:550;color:#202020;background:none}
+.ticket-meta{font-size:11px;line-height:1.4;color:#484848;margin:7px 0 2px}
+.film-score{font-size:12px;line-height:1.4;font-weight:680;color:#eee;margin:5px 0}
+.ticket-card .film-score{color:#252525}
+.film-score[hidden]{display:none}
+.ticket-card .actions.two{grid-template-columns: .82fr 1.18fr;margin:10px 0 0;gap:6px}
+.ticket-card .actions button{min-height:44px;font-size:12px;padding:8px 5px;gap:5px;font-weight:680;white-space:nowrap}
+.ticket-card .actions button svg{width:16px;height:16px;flex-shrink:0}
+.ticket-card .ticket-pass{background:transparent;border:1px solid #686868;color:#080808}
+.ticket-card .ticket-yes,.ticket-card .ticket-yes:hover{background:#080808;border-color:#080808;color:white}
+.ticket-card button:focus-visible{outline:2px solid #080808;outline-offset:2px}
+.deck-peek{
+ position:absolute;top:35px;bottom:25px;width:var(--ticket-width);overflow:hidden;
+ border:1px solid #444;background:#303030;border-radius:25px;opacity:.38;z-index:0;pointer-events:none;
+}
+.deck-peek .artwork-stage{inset:8px;border-radius:17px}
+.deck-peek .film-artwork{opacity:1;object-fit:cover}
+.deck-peek.peek-left{left:calc(0px - var(--ticket-width) + var(--peek-width))}
+.deck-peek.peek-right{right:calc(0px - var(--ticket-width) + var(--peek-width))}
+.next-preview.ticket-card{left:0;right:0;top:0;bottom:1px;opacity:0;pointer-events:none;margin-inline:auto}
+.ticket-card .swipe-hint{top:21px;left:20px;color:#080808;background:#f5f5f5}
+.pick-context{padding:10px 0 4px}
+.pick-context .reason{margin:0 0 9px}
+.pick-context .synopsis{font-size:13px;color:#c6c6c6}
+.under-actions{min-height:42px;margin-top:3px}
+
+@media(min-width:650px){.swipe-stack{--ticket-width:min(310px,max(244px,calc(100dvh * .32)));--peek-width:68px}}
+@media(max-width:340px){.ticket-card .movie-info{padding-inline:0}.ticket-card .actions button{font-size:11px;gap:3px}.ticket-card .title-button h2{font-size:20px}}
+
+/* Film detail: wall-to-wall image, clean black fade and title lockup. */
+.app[data-page="details"]{--detail-side:16px}
+main[data-page="details"]{padding:0 var(--detail-side) 16px}
+.app[data-page="details"] .header{border-bottom:0}
+.detail-cover{margin-inline:calc(-1 * var(--detail-side));text-align:center;margin-bottom:14px}
+.detail-cover .hero{border:0;border-radius:0;max-height:none;aspect-ratio:4/3;height:clamp(238px,36dvh,360px);width:100%;isolation:isolate}
+.detail-cover .hero .film-artwork{object-position:50% 40%}
+.detail-cover .hero:has([data-art-state="loaded"]):not(:has(iframe))::after{
+ background:linear-gradient(to top,#000 0%,rgba(0,0,0,.87) 13%,rgba(0,0,0,.25) 43%,transparent 72%),
+            linear-gradient(90deg,rgba(0,0,0,.18),transparent 24%,transparent 80%,rgba(0,0,0,.1));
+}
+.detail-cover .hero .art-caption{left:var(--detail-side);top:12px;bottom:auto;background:#000a;color:#eee;padding:5px 8px;border-radius:13px;font-size:10px}
+.detail-cover .hero .play-trailer{max-width:210px;top:0;bottom:28px;font-size:13px;height:42px}
+.detail-cover .detail-title{position:relative;z-index:5;margin:-42px var(--detail-side) 0;padding:0 2px;background:none;pointer-events:none}
+.detail-cover .detail-title h2{font-size:clamp(27px,7vw,36px);font-weight:750;line-height:1.12;letter-spacing:-.035em;overflow-wrap:anywhere}
+.detail-cover .detail-title .meta{font-size:13px;margin:7px 0}
+.detail-cover .detail-title .director-credit{font-size:12px}
+.detail-cover:has(iframe) .detail-title{margin:10px var(--detail-side) 0}
+.detail-cover:has(iframe) .hero{aspect-ratio:16/9;height:auto}
+.detail-genres{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin:8px 0}
+.detail-genres span{background:#1a1a1a;border:1px solid #303030;font-size:11px;border-radius:15px;padding:4px 10px;color:#ddd}
+.detail-synopsis{color:#c9c9c9;line-height:1.52;margin:0 0 13px}
+.detail-actions{display:grid;grid-template-columns:1fr;gap:8px;margin:0 0 19px}
+.cast-section{padding:5px 0 14px;border-bottom:1px solid #303030}
+.cast-section h3{font-size:17px;font-weight:700;margin-bottom:10px}
+.cast-section .cast-credit{font-size:11px}
+.cast-strip{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x proximity;padding:0 0 7px;overscroll-behavior-inline:contain;scrollbar-width:thin}
+.cast-card{flex:0 0 92px;min-width:0;scroll-snap-align:start}
+.cast-photo{position:relative;width:100%;aspect-ratio:3/4;display:grid;place-items:center;background:#181818;border-radius:13px;overflow:hidden;border:1px solid #303030}
+.cast-initial{color:#c5c5c5;font-size:22px;letter-spacing:.04em}
+.cast-image{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.cast-card strong,.cast-card small{display:block;overflow-wrap:anywhere;line-height:1.3}
+.cast-card strong{font-size:11px;margin-top:6px;color:#f1f1f1}
+.cast-card small{font-size:10px;color:#a4a4a4;margin-top:2px}
+.cast-section[hidden]{display:none}
+@media(min-width:650px){.app[data-page="details"]{--detail-side:24px}.detail-cover .hero{height:370px}.cast-card{flex-basis:108px}}
+
+/* One horizontal filter row lets the poster and decisions stay central.
+   Header filter stays reachable even when selected chips extend offscreen. */
+main[data-page="discover"] .session-chips{flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-inline:contain;padding:1px 1px 6px;scrollbar-width:thin;gap:6px}
+main[data-page="discover"] .session-chips .chip{flex:0 0 auto;max-width:none}
+.ticket-card .film-score{min-height:17px}
+.detail-title .film-score{min-height:17px}
+
+.app[data-page="discover"] .header .deck-undo{grid-column:1;grid-row:1;justify-self:start;font-size:12px;white-space:nowrap}
+@media(max-height:760px) and (max-width:599px){
+ .app[data-page="discover"] .header{min-height:52px;padding-top:4px;padding-bottom:4px}
+ main[data-page="discover"] .mood-box label{font-size:12px;margin-bottom:4px}
+ main[data-page="discover"] .mood-box{margin-bottom:6px}
+ main[data-page="discover"] .session-chips{margin-bottom:7px;padding-bottom:3px}
+ main[data-page="discover"] .eyebrow{margin-bottom:7px}
+ .swipe-stack{--ticket-width:min(246px,calc(100% - 46px))}
+ .ticket-card .ticket-media{height:min(30dvh,225px);width:auto;aspect-ratio:2/3;margin-inline:auto}
+ .ticket-card .movie-info{padding-top:8px}
+ .ticket-card .title-button{min-height:28px;padding-bottom:2px}
+ .ticket-card .title-button h2,.next-preview h2{font-size:19px}
+ .ticket-card .ticket-genres{margin:4px 0}
+ .ticket-card .ticket-genres span{padding:2px 7px}
+ .ticket-card .ticket-meta,.ticket-card .film-score{font-size:10px;margin:4px 0 0}
+ .ticket-card .actions.two{margin-top:6px}
+}
