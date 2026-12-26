@@ -28,6 +28,8 @@ jobs:
           echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
           echo "$(dirname "$bin")" >> "$GITHUB_PATH"
           echo "$sdk/platform-tools" >> "$GITHUB_PATH"
+          mkdir -p "$RUNNER_TEMP/movio-avds"
+          echo "ANDROID_AVD_HOME=$RUNNER_TEMP/movio-avds" >> "$GITHUB_ENV"
       - name: Build and verify APK
         run: |
           sdkmanager "platforms;android-35" "build-tools;35.0.0"
@@ -40,14 +42,25 @@ jobs:
           sudo chmod 666 /dev/kvm
       - name: Native launch and Android Back smoke
         run: |
-          "$ANDROID_HOME/emulator/emulator" -avd movio-test -no-window -no-audio -no-snapshot -gpu swiftshader_indirect -memory 2048 > "$RUNNER_TEMP/emulator.log" 2>&1 &
-          trap 'adb emu kill || true' EXIT
-          timeout 240 adb wait-for-device
-          for i in $(seq 1 100); do
-            if [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; then break; fi
-            sleep 3
+          set -euo pipefail
+          df -h "$ANDROID_AVD_HOME"
+          "$ANDROID_HOME/emulator/emulator" -accel-check
+          "$ANDROID_HOME/emulator/emulator" -list-avds
+          adb start-server
+          grep -v '^disk.dataPartition.size' "$ANDROID_AVD_HOME/movio-test.avd/config.ini" > "$RUNNER_TEMP/config.ini"
+          cat "$RUNNER_TEMP/config.ini" > "$ANDROID_AVD_HOME/movio-test.avd/config.ini"
+          echo 'disk.dataPartition.size=2048M' >> "$ANDROID_AVD_HOME/movio-test.avd/config.ini"
+          "$ANDROID_HOME/emulator/emulator" -avd movio-test -no-window -no-audio -no-snapshot -no-boot-anim -gpu software -memory 2048 -cores 2 -partition-size 2048 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          emu=$!
+          trap 'tail -n 100 "$RUNNER_TEMP/emulator.log"; adb emu kill || true' EXIT
+          for i in $(seq 1 150); do
+            kill -0 "$emu" || { echo "Emulator stopped before boot"; exit 1; }
+            if [ "$(timeout 4 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" = 1 ]; then break; fi
+            sleep 2
           done
-          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+          test "$(timeout 5 adb shell getprop sys.boot_completed | tr -d '\r')" = 1
           adb shell input keyevent 82
+          adb shell wm size 1080x2340
+          adb shell wm density 380
           adb install android/build/Movio-0.1.0-test.1.apk
           python3 android/tests/device_smoke.py
