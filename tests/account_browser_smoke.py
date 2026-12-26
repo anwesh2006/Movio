@@ -43,7 +43,8 @@ try:
      flow['challenge']=d['code_challenge']
      if u.path.endswith('/signup'):
       assert d['password']==password, 'Signup received unexpected fixture input'
-      known=True;checks.append('signup')
+      assert d['data']=={'movio_display_name':'New Viewer','movio_avatar':'moon'}
+      users[uid]['user_metadata']=d['data'];known=True;checks.append('signup')
       unconfirmed={k:v for k,v in users[uid].items() if k!='email_confirmed_at'}
       r.fulfill(headers=hdr,json=unconfirmed);return
      assert d['type']=='signup' and 'password' not in d
@@ -68,6 +69,8 @@ try:
      r.fulfill(headers=hdr,json=users[owner]);return
     if u.path.startswith('/rest/v1/'):
      assert req.headers['apikey']==key
+     if u.path.endswith('/rpc/movio_read_library'):
+      assert req.method=='POST' and req.post_data_json=={};r.fulfill(headers=hdr,json=[cloud[owner]] if owner in cloud else []);return
      if u.path.endswith('/movio_libraries'):
       assert q['user_id']==['eq.'+owner];r.fulfill(headers=hdr,json=[cloud[owner]] if owner in cloud else []);return
      if u.path.endswith('/rpc/movio_save_library'):
@@ -79,8 +82,12 @@ try:
    c.route(origin+'/**',provider)
    page.goto(base,wait_until='domcontentloaded')
    page.get_by_role('navigation').get_by_role('button',name='Profile').click()
-   expect(page.locator('#account-email')).to_be_visible()
+   expect(page.get_by_role('button',name='Sign in or create an account')).to_be_visible()
    return c,page,dialogs
+  def open_auth(page):
+   page.get_by_role('button',name='Sign in or create an account').click()
+   expect(page.locator('main')).to_have_attribute('data-page','auth');expect(page.locator('#nav')).to_be_hidden();expect(page.locator('#account-email')).to_be_visible()
+   assert page.locator('.profile-head').count()==0
   def sign_in(page,address=email,pw=password):
    page.locator('#account-email').fill(address);page.locator('#account-password').fill(pw)
    page.locator('#movio-auth-form button[type=submit][value=signin]').click()
@@ -96,16 +103,16 @@ try:
    guest['remoteFilms']={rid:{'id':rid,'title':'Remote Fixture Film','year':2000,'runtime':90,'language':'en','genres':['Drama'],'traits':[],'aliases':[],'director':'Fixture Director','description':'Fixture description','source':'TMDB','poster':None,'backdrop':None,'score':None}}
   pg.locator('#movio-backup-file').set_input_files({'name':'movio-local-data.json','mimeType':'application/json','buffer':json.dumps(guest).encode()})
   expect(pg.locator('.profile-head strong')).to_have_text('Guest only')
-  pg.get_by_role('button',name='Create an account',exact=True).click()
-  pg.locator('#account-email').fill(email);pg.locator('#account-password').fill('short')
+  open_auth(pg);pg.get_by_role('button',name='Create an account',exact=True).click()
+  pg.locator('#account-name').fill('New Viewer');pg.locator('#account-email').fill(email);pg.locator('#account-password').fill('short');pg.get_by_role('radio',name='moon').check()
   pg.locator('#movio-auth-form [value=signup]').click()
   expect(pg.locator('#movio-account')).to_contain_text('at least 10')
   assert checks==[]
   pg.locator('#account-password').fill(password);pg.locator('#movio-auth-form [value=signup]').click()
-  expect(pg.locator('#movio-account')).to_contain_text('check your inbox')
+  expect(pg.locator('.auth-inbox')).to_contain_text('Check your inbox')
   assert checks==['signup'] and cloud=={};check_no_password(pg)
   # Signup does not silently sign in or send another email.
-  sign_in(pg);expect(pg.locator('#movio-account')).to_contain_text('confirm your email')
+  pg.get_by_role('button',name='Sign in after confirming').click();sign_in(pg);expect(pg.locator('.auth-inbox')).to_contain_text('confirm your email')
   assert checks==['signup','signin'] and cloud=={}
   pg.get_by_role('button',name='Resend confirmation email').click()
   expect(pg.locator('#movio-account')).to_contain_text('new email')
@@ -113,29 +120,42 @@ try:
   # Simulated verification link: no real email sent. Same tab exchanges PKCE verifier.
   confirmed=True;pg.goto(base+'?code=fixture-auth-code',wait_until='domcontentloaded')
   expect(pg.get_by_role('button',name='Copy guest library to empty account')).to_be_visible(timeout=8000)
-  assert '?code=' not in pg.url and cloud=={}
-  dialogs['accept']=False;pg.get_by_role('button',name='Copy guest library to empty account').click();assert cloud=={}
+  assert '?code=' not in pg.url
+  expect(pg.locator('.profile-head strong')).to_have_text('New Viewer')
+  expect(pg.locator('#movio-account')).to_contain_text('Up to date')
+  assert cloud[uid]['revision']==1 and not cloud[uid]['document']['library']
+  assert cloud[uid]['document']['profile']['name']=='New Viewer' and cloud[uid]['document']['profile']['avatar']=='moon'
+  dialogs['accept']=False;pg.get_by_role('button',name='Copy guest library to empty account').click();assert cloud[uid]['revision']==1
   dialogs['accept']=True;pg.get_by_role('button',name='Copy guest library to empty account').click()
   expect(pg.locator('#movio-account')).to_contain_text('Up to date')
-  assert cloud[uid]['document']['profile']['name']=='Guest only'
+  assert cloud[uid]['document']['profile']['name']=='New Viewer' and cloud[uid]['document']['profile']['avatar']=='moon'
   pg.get_by_role('button',name='Edit Profile',exact=True).click();pg.locator('#profile-form [name=name]').fill('Cloud only');pg.get_by_role('button',name='Save profile').click()
   expect(pg.locator('#movio-account')).to_contain_text('Up to date')
-  b,pb,_=device();sign_in(pb,pw='incorrect-password')
+  expected_avatar='moon'
+  if pg.locator('#header .avatar-button').count():
+   pg.locator('#header .avatar-button').click()
+   pg.get_by_role('button',name='Cat avatar').click()
+   expect(pg.locator('#movio-account')).to_contain_text('Up to date')
+   expected_avatar='cat';assert cloud[uid]['document']['profile']['avatar']==expected_avatar
+   pg.locator('#avatar-picker').get_by_role('button',name='Done').click()
+   account_avatar=pg.locator('#header .avatar-button').inner_html()
+  b,pb,_=device();open_auth(pb);sign_in(pb,pw='incorrect-password')
   expect(pb.locator('#movio-account')).to_contain_text('Could not sign in with that email and password')
-  sign_in(pb);expect(pb.locator('.profile-head strong')).to_have_text('Cloud only');check_no_password(pb)
+  sign_in(pb);expect(pb.locator('.profile-head strong')).to_have_text('Cloud only');check_no_password(pb);assert cloud[uid]['document']['profile']['avatar']==expected_avatar
+  if expected_avatar=='cat':assert pb.locator('#header .avatar-button').inner_html()==account_avatar
   if remote:
    assert cloud[uid]['document']['remoteFilms'][rid]['title']=='Remote Fixture Film'
    pb.get_by_role('navigation').get_by_role('button',name='My Movies').click()
    expect(pb.locator('#library-list')).to_contain_text('Remote Fixture Film')
-  c,pc,_=device();sign_in(pc,address=email2)
+  c,pc,_=device();open_auth(pc);sign_in(pc,address=email2)
   expect(pc.locator('#movio-account')).to_contain_text('other@example.invalid')
-  expect(pc.locator('.profile-head strong')).to_have_text('Guest viewer')
+  expect(pc.locator('.profile-head strong')).to_have_text('Your profile')
   # The previous browser has not silently replaced its guest data.
   pg.get_by_role('button',name='Sign out').click()
-  expect(pg.locator('.profile-head strong')).to_have_text('Guest only');expect(pg.locator('#account-email')).to_be_visible();check_no_password(pg)
+  expect(pg.locator('.profile-head strong')).to_have_text('Guest only');expect(pg.get_by_role('button',name='Sign in or create an account')).to_be_visible();check_no_password(pg)
   assert checks.count('signup')==1 and checks.count('resend')==1 and checks.count('PKCE confirmation')==1 and not all_errors,all_errors
   b.close();a.close();c.close();br.close()
   if remote:print('PASS dynamic movie descriptor survived export/restore, guest copy, cloud sync and rehydration in an independent browser.')
-  print('PASS browser: email signup, password validation, unconfirmed and invalid credential errors, explicit resend, PKCE confirmation, password sign-in, two isolated devices and an unrelated account, guest migration/sign-out, no password in storage. Provider was mocked.')
+  print('PASS browser: dedicated auth screens, highlighted inbox, profile identity/optional avatar, email signup, password validation, unconfirmed and invalid credential errors, explicit resend, PKCE confirmation, password sign-in, two isolated devices and an unrelated account, guest migration/sign-out, no password in storage. Provider was mocked.')
 finally:
  server.terminate();server.wait(timeout=5)

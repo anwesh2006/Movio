@@ -31,6 +31,7 @@ try:
    page=browser.new_page(viewport={"width":width,"height":height},device_scale_factor=1,is_mobile=width<600,has_touch=width<600,reduced_motion="reduce")
    errs=[];page.on("pageerror",lambda e:errs.append(str(e)))
    page.route("**/api/config",lambda r:r.fulfill(json={"tmdb":True}))
+   page.route("**/api/catalog?*",lambda r:r.fulfill(json={"films":[],"page":1,"totalPages":1,"hasMore":False}))
    page.route("**/api/artwork?*",lambda r:r.fulfill(json={"poster":"https://image.tmdb.org/t/p/w342/fixture.png","backdrop":"https://image.tmdb.org/t/p/w780/fixture.png","score":{"value":7.9,"count":123}}))
    page.route("**/api/movie?*",lambda r:r.fulfill(json={"region":"IN","checkedAt":"2099-01-01T00:00:00Z","poster":"https://image.tmdb.org/t/p/w342/fixture.png","backdrop":"https://image.tmdb.org/t/p/w780/fixture.png","score":{"value":8.1,"count":500},"trailer":"abcdefghijk","offers":[],"cast":[{"name":"Fixture Actor","character":"Lead","profile":"https://image.tmdb.org/t/p/w185/fixture.png"},{"name":"Fixture Actor 2","character":"Role","profile":"https://image.tmdb.org/t/p/w185/fixture.png"},{"name":"No-photo actor","character":"","profile":None}]}))
    page.route("https://image.tmdb.org/**",lambda r:r.fulfill(content_type="image/png",body=poster if "/w342/" in r.request.url else backdrop if "/w780/" in r.request.url else portrait))
@@ -70,7 +71,7 @@ try:
    for label in ("Save to Watchlist","Mark as watched (unrated)","Check trailer & availability","Save diary entry"):
     assert hit(page.get_by_role("button",name=label,exact=True)),(width,label)
    page.get_by_role("navigation").get_by_role("button",name="Search").click();no_overflow()
-   expect(page.locator(".film-row").first).to_be_visible()
+   page.get_by_role('searchbox',name='Search films').fill('Arrival');expect(page.locator('.film-row').first).to_be_visible()
    page.get_by_role("navigation").get_by_role("button",name="My Movies").click();no_overflow()
    page.get_by_role("navigation").get_by_role("button",name="Profile").click();no_overflow()
    page.get_by_role("button",name="Letterboxd import").click();no_overflow()

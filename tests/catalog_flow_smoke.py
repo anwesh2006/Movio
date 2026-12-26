@@ -41,10 +41,16 @@ with tempfile.TemporaryDirectory() as t:
    # Browsing paginates using the actual API; no mass download.
    if not page.get_by_role('button',name='Load more movies').is_visible():page.get_by_role('button',name='Edit filters').click()
    page.get_by_role('button',name='Load more movies').click()
-   expect(page.locator('#catalog-status')).to_contain_text('2 titles loaded')
+   expect(page.locator('#catalog-status')).to_contain_text('TMDB discovery')
+   expect(page.get_by_role('button',name='Load more movies')).to_have_count(0)
    page.get_by_role('navigation').get_by_role('button',name='Search',exact=True).click()
-   page.get_by_role('searchbox',name='Search films').fill('Orbital Harbor')
-   assert not any('/api/catalog?' in u and 'mode=search' in u for u in requests)
+   title=page.get_by_role('searchbox',name='Search films')
+   title.fill('Or');title.fill('Orbital');title.fill('Orbital Harbor')
+   expect(page.get_by_role('button',name='Load more results')).to_be_visible()
+   assert sum('/api/catalog?' in u and 'mode=search' in u for u in requests)==1,requests
+   assert not any('q=Or&' in u or 'q=Orbital&' in u for u in requests)
+   assert 'local matches' not in page.locator('#main').inner_text()
+   # Re-submitting the same completed title does not repeat page one.
    page.locator('#title-search button[type=submit]').click()
    expect(page.get_by_role('button',name='Load more results')).to_be_visible()
    page.get_by_role('button',name='Load more results').click()
@@ -55,10 +61,10 @@ with tempfile.TemporaryDirectory() as t:
    saved=page.evaluate("JSON.parse(localStorage.getItem('movio.local.v1'))")
    assert saved['remoteFilms']['tmdb-452']['runtime']==97 and 'tmdb-451' not in saved['remoteFilms']
    page.reload();page.get_by_role('navigation').get_by_role('button',name='My Movies').click()
-   page.get_by_role('button',name='Watchlist (1)').click()
+   page.get_by_role('button',name='Watchlist',exact=True).click()
    expect(page.locator('.film-row[data-id="tmdb-452"]')).to_contain_text('Orbital Harbor 2')
    assert not errors, errors
-   print('PASS: actual UI → protected-capable Go routes → local provider; discover/page 2, explicit search/page 2, detail/cast hydration, save and reload.')
+   print('PASS: actual UI → protected-capable Go routes → local provider; discover/page 2, debounced title search/page 2, detail/cast hydration, save and reload.')
    browser.close()
  finally:
   proc.terminate();proc.wait(timeout=8)

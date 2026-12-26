@@ -1,6 +1,7 @@
-import {AccountSync,mountAccount,accountAction,accountSubmit,parseBackup} from './account.mjs';
+import {AVATAR_PRESETS, avatarGraphic, validAvatar} from "./avatars.mjs";
+import {AccountSync,mountAccount,accountAction,accountSubmit,parseBackup,displayName,profileAvatar,cleanName} from './account.mjs';
 import {films as seedFilms,genres,traits,languages,countries,fmtRuntime} from './catalog.mjs';
-import {blankIntent,parseIntent,initialState,emptyProfile,rankedDeck,searchFilms,updateLibrary} from './engine.mjs';
+import {blankIntent,normalizeTitle,parseIntent,initialState,emptyProfile,rankedDeck,searchFilms,updateLibrary} from './engine.mjs';
 import {readExport,previewImport,importPlan,commitImport,undoBatch} from './importer.mjs';
 import {installPressFeedback,enterView} from './motion.mjs';
 import {officialTrailer,attachReel,ratingMarkup,connectRating,ownPreview,supplyPreview,forgetPreview,forgetAllPreviews,mountPlayback,stopPlayback} from './reel.mjs';
@@ -10,20 +11,20 @@ const KEY='movio.local.v1';
 const $=s=>document.querySelector(s);
 const main=$('#main'), header=$('#header'), nav=$('#nav');
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const icon=(name,size=22)=>'<svg width="'+size+'" height="'+size+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+({discover:'<circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5 5-2Z"/>',search:'<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/>',library:'<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 3v18M17 3v18M3 8h4m-4 8h4M17 8h4m-4 8h4"/>',profile:'<circle cx="12" cy="7.5" r="3.5"/><path d="M4 21v-2a8 8 0 0 1 16 0v2H4Z"/>',filter:'<path d="M3 6h18M3 12h18M3 18h18"/><circle cx="8" cy="6" r="2" fill="#000000"/><circle cx="15" cy="12" r="2" fill="#000000"/><circle cx="10" cy="18" r="2" fill="#000000"/>',back:'<path d="m15 5-7 7 7 7M8 12h13"/>',check:'<path d="m5 12 4 4L19 6"/>',x:'<path d="m6 6 12 12M18 6 6 18"/>',bookmark:'<path d="M6 4h12v17l-6-4-6 4V4Z"/>',play:'<path d="m9 5 11 7-11 7V5Z" fill="currentColor" stroke="none"/>',file:'<path d="M6 3h7l5 5v13H6zM13 3v6h5M9 13h6M9 17h6"/>',plus:'<path d="M12 5v14M5 12h14"/>'}[name]||'')+'</svg>';
+const icon=(name,size=22)=>'<svg width="'+size+'" height="'+size+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+({discover:'<circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5 5-2Z"/>',search:'<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/>',library:'<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 3v18M17 3v18M3 8h4m-4 8h4M17 8h4m-4 8h4"/>',profile:'<circle cx="12" cy="7.5" r="3.5"/><path d="M4 21v-2a8 8 0 0 1 16 0v2H4Z"/>',filter:'<path d="M3 6h18M3 12h18M3 18h18"/><circle cx="8" cy="6" r="2" fill="#000000"/><circle cx="15" cy="12" r="2" fill="#000000"/><circle cx="10" cy="18" r="2" fill="#000000"/>',back:'<path d="m15 5-7 7 7 7M8 12h13"/>',check:'<path d="m5 12 4 4L19 6"/>',x:'<path d="m6 6 12 12M18 6 6 18"/>',bookmark:'<path d="M6 4h12v17l-6-4-6 4V4Z"/>',play:'<path d="m9 5 11 7-11 7V5Z" fill="currentColor" stroke="none"/>',file:'<path d="M6 3h7l5 5v13H6zM13 3v6h5M9 13h6M9 17h6"/>',plus:'<path d="M12 5v14M5 12h14"/>',edit:'<path d="m16 4 4 4M4 20l4-.8L21 6l-4-4L4 15.2 4 20ZM14 5l4 4"/>'}[name]||'')+'</svg>';
 let storageOK=true;
 function loadGuest(){try{const saved=JSON.parse(localStorage.getItem(KEY)||'null');if(saved?.version===1&&saved.profile&&saved.library&&Array.isArray(saved.imports))return {...saved,profile:{...emptyProfile(),...saved.profile}};}catch{storageOK=false;}return initialState();}
 let state=loadGuest(),accountGeneration=0,libraryScope='guest';
 const accounts=new AccountSync({loadGuest,applyState(next,mode){
  const scope=mode==='account'?accounts.account.id:'guest';if(scope===libraryScope){state=next;render();return;}
- libraryScope=scope;accountGeneration++;state=next;resetSession();query='';intent=blankIntent();filterOpen=false;profileEditing=false;profileExpanded.clear();detailId=null;detailReason=[];searchQuery='';libraryQuery='';
+ libraryScope=scope;accountGeneration++;state=next;resetSession();query='';intent=blankIntent();filterOpen=false;profileEditing=false;avatarPickerOpen=false;profileExpanded.clear();detailId=null;detailReason=[];searchQuery='';libraryQuery='';
  selectedImportFile=null;includeNotes=false;importEntries=null;importPreview=null;importSummary=null;importFileName='';importError='';importBusy=false;providerCache={};resetRemoteContext();forgetAllPreviews();
  page='profile';render({scroll:true});
-},onStatus(){mountAccount(document.querySelector('#movio-account'),accounts);}});
+},onStatus(){mountAccount(document.querySelector('#movio-account'),accounts,{screen:page==='auth'});}});
 function persist(next){next.remoteFilms=persistedRemoteFilms(next,byId);if(accounts.accountMode){if(!accounts.record(next))throw Error('Unable to store pending edits in this tab.');}else localStorage.setItem(KEY,JSON.stringify(next));}
 let page='discover',detailId=null,backPage='discover',detailReason=[],query='',intent=blankIntent(),session={passed:[],taken:[],interested:[]},lastSwipe=null,libraryTab='watched',libraryQuery='',searchQuery='',filterOpen=false,profileEditing=false,importEntries=null,importPreview=null,importFileName='',includeNotes=false,importError='',importSummary=null,importBusy=false,config=false,providerCache={};
 const providerPending=new Set();
-let currentPick=null,toastTimer;const profileExpanded=new Set();
+let currentPick=null,toastTimer;const profileExpanded=new Set();let avatarPickerOpen=false;
 const showToast=s=>{const t=$('#toast');t.textContent=s;t.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>{t.hidden=true},3500);};
 function save(){try{persist(state);storageOK=true;return true;}catch{storageOK=false;showToast('Could not save to this browser. Export before closing.');return false;}}
 const byId=id=>films.find(f=>f.id===id);
@@ -31,8 +32,8 @@ const byId=id=>films.find(f=>f.id===id);
 // travel with the user's own state; no free-form mood, preferences or diary text is
 // transmitted in a metadata request. Never convert an actor/title guess into an ID.
 function freshPages(key=''){return {key,rows:[],page:0,more:true,pending:false,error:'',request:null};}
-let browse=freshPages(),remoteSearch=freshPages(),remoteSearchSubmitted=false;
-function resetRemoteContext(){clearTimeout(nextPrefetchTimer);feedAnchorId=null;nextReelId=null;browse.request?.abort();remoteSearch.request?.abort();browse=freshPages();remoteSearch=freshPages();remoteSearchSubmitted=false;searchQuery='';}
+let browse=freshPages(),remoteSearch=freshPages(),remoteSearchSubmitted=false,searchTimer=null;
+function resetRemoteContext(){clearTimeout(searchTimer);clearTimeout(nextPrefetchTimer);feedAnchorId=null;nextReelId=null;browse.request?.abort();remoteSearch.request?.abort();browse=freshPages();remoteSearch=freshPages();remoteSearchSubmitted=false;searchQuery='';}
 function refreshFilmIndex(){
  const all=new Map(seedFilms.map(f=>[f.id,f]));for(const f of [...restoreRemoteFilms(state),...browse.rows,...remoteSearch.rows]){
   const detail=safeRemoteFilm(providerCache[f.id]?.film);all.set(f.id,detail?{...f,...detail}:f);
@@ -66,14 +67,26 @@ async function loadBrowse(manual=false){
  }catch(e){if(ctl.signal.aborted)return;g.error='Live catalog unavailable. The offline selection still works.';}
  finally{if(g===browse){g.pending=false;g.request=null;if(page==='discover'&&!currentPick)render();else patchCatalogStatus();}}
 }
-function patchCatalogStatus(){const el=$('#catalog-status');if(!el)return;el.replaceChildren();const text=document.createElement('span');text.textContent=!config?'Offline selection · '+seedFilms.length+' films':browse.error||(!browse.page?'Loading live catalog…':'TMDB discovery · '+browse.rows.length+' titles loaded');el.append(text);if(config&&browse.more&&!browse.pending){const b=document.createElement('button');b.type='button';b.dataset.action='more-discover';b.className='text-button';b.textContent=browse.error?'Retry live catalog':'Load more movies';el.append(' ',b);}}
+function patchCatalogStatus(){const el=$('#catalog-status');if(!el)return;el.replaceChildren();const text=document.createElement('span');text.textContent=!config?'Offline catalog available':browse.error||(!browse.page?'Loading live catalog…':'TMDB discovery');el.append(text);if(config&&browse.more&&!browse.pending){const b=document.createElement('button');b.type='button';b.dataset.action='more-discover';b.className='secondary full';b.textContent=browse.error?'Retry live catalog':'Load more movies';el.append(' ',b);}}
+function queueSearch(){
+ clearTimeout(searchTimer);
+ const term=searchQuery.trim();
+ if(!config||!normalizeTitle(term)||page!=='search')return;
+ if(remoteSearch.key===term&&(remoteSearch.pending||remoteSearch.page||remoteSearch.error))return;
+ searchTimer=setTimeout(()=>{if(page==='search'&&searchQuery.trim()===term)void runRemoteSearch();},320);
+}
 async function runRemoteSearch(more=false){
- const term=searchQuery.trim();if(!config||!term||term.length>120)return;
- if(!more||remoteSearch.key!==term){remoteSearch.request?.abort();remoteSearch=freshPages(term);}const g=remoteSearch;if(g.pending||!g.more)return;
+ clearTimeout(searchTimer);
+ const term=searchQuery.trim();if(!config||!normalizeTitle(term)||term.length>120||page!=='search')return;
+ if(remoteSearch.key!==term){remoteSearch.request?.abort();remoteSearch=freshPages(term);}
+ let g=remoteSearch;if(g.pending)return;
+ if(!more&&g.page&&!g.error)return;
+ if(!more&&g.error){g=freshPages(term);remoteSearch=g;}
+ if(!g.more)return;
  remoteSearchSubmitted=true;g.pending=true;g.error='';const ctl=new AbortController();g.request=ctl;renderSearchResults();
  try{const d=await fetchCatalogPage(new URLSearchParams({mode:'search',q:term}),g.page+1,{signal:ctl.signal});if(remoteSearch!==g)return;
  g.rows=boundedPageFilms([...g.rows,...d.films]);g.page=d.page;g.more=d.hasMore;primeCatalogArt(d.films);refreshFilmIndex();}
- catch(e){if(!ctl.signal.aborted)g.error=e.message;}
+ catch(e){if(!ctl.signal.aborted)g.error='Online search is unavailable. Showing available titles.';}
  finally{if(remoteSearch===g){g.pending=false;g.request=null;if(page==='search')renderSearchResults();}}
 }
 const meta=f=>[f.year,fmtRuntime(f.runtime),languages[f.language]||f.language,f.genres.slice(0,2).join(', ')].join(' · ');
@@ -166,13 +179,17 @@ function undoChoice(){
  const restore=undoHistory.pop();session=restore?.session||lastSwipe;spotlightId=restore?.spotlightId||null;feedAnchorId=restore?.id||null;lastSwipe=undoHistory.at(-1)?.session||null;
  render();showToast('Previous film restored.');
 }
+function profileAvatarId(){return profileAvatar(state.profile);}
 function headerRender(){
+ nav.hidden=page==='auth';
+ if(page==='auth'){header.innerHTML=btn(icon('back')+'<span>Profile</span>','auth-back','back-link')+'<h1 class="wordmark">Movio<span>.</span></h1><span></span>';nav.replaceChildren();return;}
+ const avatar=btn(avatarGraphic(profileAvatarId()),'avatar-picker','avatar-button','','aria-label="Choose profile avatar" aria-expanded="'+(page==='profile'&&avatarPickerOpen)+'"');
  if(page==='details'||page==='import'){
  const label=page==='import'?'Import History':'Movie Details';
- header.innerHTML=btn(icon('back')+'<span>'+esc(page==='import'?'Profile':backPage==='library'?'My Movies':backPage==='search'?'Search':backPage==='profile'?'Profile':'Discover')+'</span>','back','back-link')+'<h1>'+label+'</h1><span></span>';
+ header.innerHTML=btn(icon('back')+'<span>'+esc(page==='import'?'Profile':backPage==='library'?'My Movies':backPage==='search'?'Search':backPage==='profile'?'Profile':'Discover')+'</span>','back','back-link','','aria-label="Back"')+'<h1>'+label+'</h1>'+avatar;
  }else{
- const label={discover:'Movio',search:'Search',library:'My Movies',profile:'Taste Profile'}[page];
- header.innerHTML=(page==='discover'&&lastSwipe?btn('Undo','undo','text-button deck-undo','','aria-label="Undo last choice"'):'')+'<h1 class="'+(page==='discover'?'wordmark':'')+'">'+label+(page==='discover'?'<span>.</span>':'')+'</h1>'+(page==='discover'?btn(icon('filter'),'filters','icon-btn','','aria-label="Edit filters"'):'<span class="local-badge"><i></i> '+(accounts.accountMode?'Account':'Local')+'</span>');
+ const label={discover:'Movio',search:'Search',library:'My Movies',profile:'Profile'}[page];
+ header.innerHTML='<div class="header-leading"><h1 class="'+(page==='discover'?'wordmark':'')+'">'+label+(page==='discover'?'<span>.</span>':'')+'</h1>'+(page==='discover'?btn(icon('filter',20),'filters','icon-btn','','aria-label="Edit filters"')+(lastSwipe?btn('Undo','undo','text-button deck-undo','','aria-label="Undo last choice"'):''):'')+'</div>'+avatar;
  }
  const current=page==='details'?backPage:page==='import'?'profile':page;
  nav.innerHTML=[['discover','Discover'],['search','Search'],['library','My Movies'],['profile','Profile']].map(([p,label])=>btn(icon(p)+'<span>'+label+'</span>','nav',current===p?'nav-item active':'nav-item',p,current===p?'aria-current="page"':'')).join('');
@@ -228,25 +245,34 @@ function discover(){
  if(config){loadProvider(f.id,{auto:true});scheduleNext(f.id,nextReelId);}refreshReelTrailer(f.id);
 }
 function rows(fs,{library=false}={}){
- if(!fs.length)return '<div class="empty"><p>No movies here yet.</p>'+btn('Search films','nav','text-button','search')+'</div>';
+ if(!fs.length)return '<div class="empty"><p>No movies here yet.</p>'+btn('Search films','nav','secondary','search')+'</div>';
  return '<div class="list">'+fs.map(f=>{
  const r=state.library[f.id];const date=r?.watchDates?.at(-1);
  return '<button class="film-row" type="button" data-action="details" data-id="'+f.id+'">'+poster(f)+'<div class="row-main"><strong>'+esc(f.title)+'</strong><span>'+esc(f.year+' · '+fmtRuntime(f.runtime)+' · '+(languages[f.language]||f.language||'Language unknown'))+'</span>'+(library&&r?.watched?'<span>'+esc(date?'Watched '+date:'Watched · date not logged')+'</span>':!library?'<span>'+esc(f.director)+'</span>':'')+'</div><span class="row-end">'+(r?.rating?'<span class="rating" aria-label="'+r.rating+' out of 5 stars">★ '+r.rating.toFixed(1)+'</span>':r?.watchlist?icon('bookmark',19):'<span aria-hidden="true">›</span>')+'</span></button>'}).join('')+'</div>';
 }
 function searchPage(){
- main.innerHTML='<form id="title-search" class="search-box">'+icon('search')+'<input id="film-search" type="search" maxlength="120" placeholder="Movie title" aria-label="Search films" value="'+esc(searchQuery)+'"><button class="secondary" type="submit">Search</button></form><p class="footnote">'+(config?'Typing filters local titles. Press Search to look up this title on TMDB.':'Offline: searching titles stored in Movio.')+'</p><p class="muted" id="search-count" role="status"></p><div id="search-results"></div>';
- renderSearchResults();
- $('#film-search').addEventListener('input',e=>{searchQuery=e.target.value;remoteSearch.request?.abort();remoteSearch=freshPages();remoteSearchSubmitted=false;renderSearchResults();});
+ main.innerHTML='<form id="title-search" class="search-box">'+icon('search')+'<input id="film-search" type="search" maxlength="120" placeholder="Search movie titles" aria-label="Search films" aria-describedby="search-help" value="'+esc(searchQuery)+'"><button class="primary" type="submit">Search</button></form><p class="footnote" id="search-help">'+(config?'Search movie titles in the TMDB catalog. The title you enter is sent to TMDB.':'Search titles available offline.')+'</p><p class="search-status muted" id="search-status" role="status"></p><div id="search-results"></div>';
+ const input=$('#film-search');
+ function change(){if(searchQuery===input.value)return;searchQuery=input.value;clearTimeout(searchTimer);remoteSearch.request?.abort();remoteSearch=freshPages();remoteSearchSubmitted=false;refreshFilmIndex();renderSearchResults();queueSearch();}
+ input.addEventListener('input',e=>{if(!e.isComposing)change();});input.addEventListener('compositionend',change);
  $('#title-search').addEventListener('submit',e=>{e.preventDefault();if(config)void runRemoteSearch();else renderSearchResults();});
+ renderSearchResults();queueSearch();
 }
-function renderSearchResults(){if(page!=='search'||!$('#search-count'))return;
- const local=searchFilms(searchQuery,seedFilms),live=remoteSearchSubmitted?remoteSearch.rows:[],seen=new Set();
- const fs=[...live,...local].filter(f=>{const k=f.title.toLowerCase()+'|'+f.year+'|'+f.language;if(seen.has(k))return false;seen.add(k);return true;});
- $('#search-count').textContent=remoteSearch.error||((remoteSearch.pending?'Searching TMDB… · ':'')+(live.length?live.length+' remote titles loaded · ':'')+local.length+' local matches');
- $('#search-results').innerHTML=(fs.length?rows(fs):'<p class="empty">No matching films.</p>')+(remoteSearchSubmitted&&remoteSearch.more&&!remoteSearch.pending?btn(remoteSearch.error?'Retry':'Load more results','more-search','secondary full'):'');observeArtwork();}
+function renderSearchResults(){if(page!=='search'||!$('#search-status'))return;
+ const term=normalizeTitle(searchQuery);const status=$('#search-status'),results=$('#search-results');
+ if(!term){status.textContent='';results.innerHTML='<div class="empty search-empty"><h2>Find your next film</h2><p>Look up a title from any era or genre.</p>'+btn('Explore discovery','nav','secondary','discover')+'</div>';return;}
+ const available=[...seedFilms,...restoreRemoteFilms(state),...browse.rows].filter(f=>[f.title,...f.aliases,f.title+' '+f.year].some(x=>normalizeTitle(x).includes(term)));
+ const g=remoteSearch,loading=config&&!g.error&&(g.pending||!g.page),key=f=>normalizeTitle(f.title)+'|'+f.year+'|'+f.language;
+ if(loading&&!g.page){status.textContent='Searching films…';results.innerHTML='<div class="search-loading" aria-hidden="true"><i></i><i></i><i></i></div>';return;}
+ // One result list. Keep existing saved IDs when a provider row is the same film;
+ // otherwise use the live result before any matching cached/offline descriptors.
+ const known=new Map(available.filter(f=>state.library[f.id]||state.profile.favorites.includes(f.id)).map(f=>[key(f),f]));
+ const seen=new Set(),fs=[...(remoteSearchSubmitted?g.rows:[]),...available].map(f=>known.get(key(f))||f).filter(f=>{const k=key(f);if(seen.has(k))return false;seen.add(k);return true;});
+ status.textContent=g.error||(!config?'Showing available offline titles.':g.pending?'Loading more films…':'');
+ results.innerHTML=(fs.length?rows(fs):'<div class="empty"><h2>No matching films</h2><p>Try another title or a different spelling.</p></div>')+(config&&remoteSearchSubmitted&&g.more&&!g.pending?btn(g.error?'Retry search':'Load more results','more-search','secondary full'):'');observeArtwork();
+}
 function libraryPage(){
- const counts=['watched','watchlist','ratings'].map(t=>films.filter(f=>t==='ratings'?state.library[f.id]?.rating:state.library[f.id]?.[t]).length);
- main.innerHTML='<div class="tabs" aria-label="My movie categories">'+['watched','watchlist','ratings'].map((t,i)=>btn(['Watched','Watchlist','Ratings'][i]+' ('+counts[i]+')','library-tab',libraryTab===t?'active':'',t,'aria-pressed="'+(libraryTab===t)+'"')).join('')+'</div><div class="search-box">'+icon('search')+'<input id="library-search" type="search" placeholder="Search '+libraryTab+' movies…" aria-label="Search my movies" value="'+esc(libraryQuery)+'"></div><div id="library-list"></div>';
+ main.innerHTML='<div class="tabs" aria-label="My movie categories">'+['watched','watchlist','ratings'].map((t,i)=>btn(['Watched','Watchlist','Ratings'][i],'library-tab',libraryTab===t?'active':'',t,'aria-pressed="'+(libraryTab===t)+'"')).join('')+'</div><div class="search-box">'+icon('search')+'<input id="library-search" type="search" placeholder="Search '+libraryTab+' movies…" aria-label="Search my movies" value="'+esc(libraryQuery)+'"></div><div id="library-list"></div>';
  renderLibraryResults();$('#library-search').addEventListener('input',e=>{libraryQuery=e.target.value;renderLibraryResults();});
 }
 function renderLibraryResults(){const fs=searchFilms(libraryQuery,films).filter(f=>libraryTab==='ratings'?state.library[f.id]?.rating:state.library[f.id]?.[libraryTab]).sort((a,b)=>(state.library[b.id]?.updatedAt||'').localeCompare(state.library[a.id]?.updatedAt||''));$('#library-list').innerHTML=rows(fs,{library:true});observeArtwork();}
@@ -291,21 +317,23 @@ function detailsPage(){
  const f=byId(detailId);if(!f){page=backPage;render();return;}
  const r=state.library[f.id]||{},reasons=detailReason.length?detailReason:rankedDeck({...blankIntent(),rewatch:true},state,{},[f],1)[0]?.reasons||[];
  const cast=castSection(f);
- main.innerHTML='<section class="detail-cover"><div id="detail-media">'+hero(f,true)+'</div><div class="detail-title"><h2>'+esc(f.title)+'</h2><p class="meta">'+esc(f.year+' · '+fmtRuntime(f.runtime)+' · '+(languages[f.language]||f.language||'Language unknown'))+'</p><div class="detail-genres">'+f.genres.map(g=>'<span>'+esc(g)+'</span>').join('')+'</div>'+scoreMarkup(f.id)+'<p class="meta director-credit">Directed by '+esc(f.director)+'</p></div></section><p class="synopsis detail-synopsis">'+esc(f.description)+'</p><div class="stack detail-actions">'+btn(icon('bookmark',20)+(r.watchlist?' Saved to watchlist · Remove':' Save to Watchlist'),'watchlist',r.watchlist?'secondary full':'primary full',f.id)+btn(icon('check',20)+(r.watched?' Marked watched · Undo':' Mark as watched (unrated)'),'watched','secondary full',f.id)+'</div><section id="detail-cast" class="cast-section" '+(!cast?'hidden':'')+'>'+cast+'</section>'+(reasons.length?'<section class="panel reason-box"><h3>Why Movio recommended this</h3><p>'+esc(reasons.join(' '))+'</p></section>':'')+'<section class="where" id="detail-where">'+watchSection(f)+'</section><section class="panel library-edit"><h3>Your diary</h3><form id="movie-form">'+ratingMarkup(r.rating)+'<div class="field-grid date-grid"><label>Log a watch date<input name="date" type="date" max="'+new Date().toISOString().slice(0,10)+'" value=""></label></div>'+(r.watchDates?.length?'<div class="date-list">'+r.watchDates.map(d=>'<span>'+esc(d)+' '+btn('×','delete-date','text-button',d,'aria-label="Remove watch date '+esc(d)+'"')+'</span>').join('')+'</div>':'')+'<label>Private notes<textarea name="review" rows="3" maxlength="10000" placeholder="What stood out to you?">'+esc(r.review||'')+'</textarea></label><button type="submit" class="secondary full">Save diary entry</button></form><div class="section-head">'+btn(r.hidden?'Allow recommendations again':'Never recommend this film','hide','text-button',f.id)+btn(state.profile.favorites.includes(f.id)?'Remove favorite':'Add favorite','favorite','text-button',f.id)+'</div></section>';
+ main.innerHTML='<section class="detail-cover"><div id="detail-media">'+hero(f,true)+'</div><div class="detail-title"><h2>'+esc(f.title)+'</h2><p class="meta">'+esc(f.year+' · '+fmtRuntime(f.runtime)+' · '+(languages[f.language]||f.language||'Language unknown'))+'</p><div class="detail-genres">'+f.genres.map(g=>'<span>'+esc(g)+'</span>').join('')+'</div>'+scoreMarkup(f.id)+'<p class="meta director-credit">Directed by '+esc(f.director)+'</p></div></section><p class="synopsis detail-synopsis">'+esc(f.description)+'</p><div class="stack detail-actions">'+btn(icon('bookmark',20)+(r.watchlist?' Saved to watchlist · Remove':' Save to Watchlist'),'watchlist',r.watchlist?'secondary full selected-action':'primary full',f.id)+btn(icon('check',20)+(r.watched?' Marked watched · Undo':' Mark as watched (unrated)'),'watched',r.watched?'secondary full selected-action':'secondary full',f.id)+'</div><section id="detail-cast" class="cast-section" '+(!cast?'hidden':'')+'>'+cast+'</section>'+(reasons.length?'<section class="panel reason-box"><h3>Why Movio recommended this</h3><p>'+esc(reasons.join(' '))+'</p></section>':'')+'<section class="where" id="detail-where">'+watchSection(f)+'</section><section class="panel library-edit"><h3>Your diary</h3><form id="movie-form">'+ratingMarkup(r.rating)+'<div class="field-grid date-grid"><label>Log a watch date<input name="date" type="date" max="'+new Date().toISOString().slice(0,10)+'" value=""></label></div>'+(r.watchDates?.length?'<div class="date-list">'+r.watchDates.map(d=>'<span>'+esc(d)+' '+btn('×','delete-date','text-button',d,'aria-label="Remove watch date '+esc(d)+'"')+'</span>').join('')+'</div>':'')+'<label>Private notes<textarea name="review" rows="3" maxlength="10000" placeholder="What stood out to you?">'+esc(r.review||'')+'</textarea></label><button type="submit" class="primary full">Save diary entry</button></form><div class="section-head">'+btn(r.hidden?'Allow recommendations again':'Never recommend this film','hide','text-button',f.id)+btn(state.profile.favorites.includes(f.id)?'Remove favorite':'Add favorite','favorite',state.profile.favorites.includes(f.id)?'secondary selected-action':'secondary',f.id)+'</div></section>';
  const own=document.createElement('details');own.className='local-preview-editor';own.innerHTML='<summary>Your own preview clip</summary><p>Choose a video you have permission to use. It plays on this film’s card in this tab only and never uploads.</p><label>Choose local preview<input id="own-preview" type="file" accept="video/mp4,video/webm,video/quicktime,video/ogg"></label>'+(ownPreview(f.id)?btn('View in feed','preview-in-feed','secondary',f.id)+btn('Remove local preview','remove-preview','text-button',f.id):'');main.append(own);
  disposeRating=connectRating($('#rating-slider'));patchCastImages();
 }
 function profilePrefs(title,field,opts,p){
  const expanded=profileExpanded.has(field);const shown=expanded?opts:opts.filter(([id])=>p[field].includes(id));
- return '<section class="profile-section"><div class="section-head"><h3>'+title+'</h3>'+btn(expanded?'Done':'Edit','profile-expand','text-button',field,'aria-label="'+(expanded?'Done editing ':'Edit ')+esc(title)+'"')+'</div><div class="chips">'+(shown.length?shown.map(([id,label])=>expanded?btn(esc(label),'profile-chip',p[field].includes(id)?'chip selected':'chip',field+'|'+id,'aria-pressed="'+p[field].includes(id)+'"'):'<span class="chip selected static-chip">'+esc(label)+'</span>').join(''):'<span class="muted">None selected yet.</span>')+'</div></section>';
+ return '<section class="profile-section"><div class="section-head"><h3>'+title+'</h3>'+btn(icon(expanded?'check':'edit',16)+(expanded?' Done':' Edit'),'profile-expand','secondary edit-control',field,'aria-label="'+(expanded?'Done editing ':'Edit ')+esc(title)+'"')+'</div><div class="chips">'+(shown.length?shown.map(([id,label])=>expanded?btn(esc(label),'profile-chip',p[field].includes(id)?'chip selected':'chip',field+'|'+id,'aria-pressed="'+p[field].includes(id)+'"'):'<span class="chip selected static-chip">'+esc(label)+'</span>').join(''):'<span class="muted">None selected yet.</span>')+'</div></section>';
 }
 function profilePage(){
- const p=state.profile, rowsCount=Object.values(state.library).filter(x=>x.watched).length,ratings=Object.values(state.library).filter(x=>x.rating).length;
+ const p=state.profile;
  const favoriteFilms=p.favorites.map(byId).filter(Boolean);
- main.innerHTML='<div id="movio-account"></div><div class="profile-head"><div class="avatar">'+esc((p.name||'G').slice(0,1).toUpperCase())+'</div><div><strong>'+esc(p.name||'Guest viewer')+'</strong><p class="muted">'+rowsCount+' watched · '+ratings+' rated · '+(accounts.accountMode?'Account library':'Stored on this device')+'</p></div>'+btn(profileEditing?'Done':'Edit Profile','edit-profile','secondary small')+'</div>'+
- (profileEditing?'<form id="profile-form" class="panel"><div class="field-grid"><label>Name<input name="name" maxlength="40" value="'+esc(p.name)+'" placeholder="Guest viewer"></label><label>Watch region<select name="region">'+selectOptions(Object.entries(countries),p.region)+'</select></label></div><button class="primary full" type="submit">Save profile</button></form>':'<p class="footnote">Watching region: '+esc(countries[p.region]||p.region)+'</p>')+
+ const avatar=profileAvatarId(),name=displayName(p,accounts.account);
+ const picker=avatarPickerOpen?'<section class="avatar-picker-panel" id="avatar-picker" aria-label="Choose your avatar"><div class="section-head"><h3>Choose your avatar</h3>'+btn('Done','avatar-picker-close','secondary edit-control')+'</div><div class="avatar-options">'+AVATAR_PRESETS.map(([id,label])=>btn(avatarGraphic(id)+'<span>'+label+'</span>','avatar-select','avatar-option',id,'aria-label="'+label+' avatar" aria-pressed="'+(avatar===id)+'"')).join('')+'</div></section>':'';
+ main.innerHTML='<div class="profile-head">'+btn(avatarGraphic(avatar),'avatar-picker','avatar-button profile-avatar','','aria-label="Change avatar" aria-expanded="'+avatarPickerOpen+'"')+'<div class="profile-identity"><strong>'+esc(name)+'</strong><p class="muted">'+esc(countries[p.region]||p.region)+'</p></div>'+btn(icon(profileEditing?'check':'edit',16)+(profileEditing?' Done':' Edit'),'edit-profile','secondary edit-control','','aria-label="'+(profileEditing?'Done editing profile':'Edit Profile')+'"')+'</div>'+picker+'<div id="movio-account"></div>'+
+ (profileEditing?'<form id="profile-form" class="panel profile-form"><div class="field-grid"><label>Name<input name="name" maxlength="40" value="'+esc(p.name)+'" placeholder="Your name"></label><label>Watch region<select name="region">'+selectOptions(Object.entries(countries),p.region)+'</select></label></div><button class="primary full" type="submit">Save profile</button></form>':'')+'<h2 class="profile-group-title">Your taste</h2>'+
  [['Favorite Genres','genres',genres.map(x=>[x,x])],['Story Styles','traits',traits.map(x=>[x,x])],['Preferred Languages','languages',Object.entries(languages)],['Avoid / Disliked Genres','avoid',genres.map(x=>[x,x])]].map(([title,field,opts])=>profilePrefs(title,field,opts,p)).join('')+
- '<section class="profile-section"><div class="section-head"><h3>Favorite Films</h3>'+btn('Find a film','nav','text-button','search')+'</div>'+(favoriteFilms.length?'<div class="favorite-strip">'+favoriteFilms.map(f=>'<button type="button" data-action="details" data-id="'+f.id+'" class="favorite-card">'+poster(f)+'<strong>'+esc(f.title)+'</strong><span>'+f.year+'</span></button>').join('')+'</div>':'<p class="muted">Add a favorite from any film’s details to shape your recommendations.</p>')+'</section><button class="panel import-link" type="button" data-action="import">'+icon('file',28)+'<span><strong>Letterboxd import</strong><small>Import history from your own ZIP or CSV</small></span><span aria-hidden="true">›</span></button><section class="profile-section"><h3>Import history</h3>'+(state.imports.length?state.imports.slice().reverse().map(b=>'<div class="import-row"><div><strong>'+esc(new Date(b.at).toLocaleDateString())+'</strong><span>'+b.imported+' records '+(b.undone?'· Undo completed':'imported')+'</span></div>'+(b.undone?'':btn('Undo batch','undo-import','text-button',b.id))+'</div>').join(''):'<p class="muted">No imports yet.</p>')+'</section><section class="panel privacy"><h3>Your data stays yours</h3><p class="muted">'+(accounts.accountMode?'Account mode syncs saved ratings, notes, preferences and import history to your private account. Original import files are not uploaded.':'Guest mode stores your library only in this browser. Clearing browser data removes the guest library.')+'</p><div class="stack">'+btn('Export my data','export','secondary full')+(accounts.accountMode?'':btn('Restore a Movio JSON backup','restore-backup','secondary full')+'<input id="movio-backup-file" type="file" accept="application/json,.json" hidden>'+btn('Delete all local data','delete-data','text-button danger'))+'</div></section><section class="credits"><h3>About this pilot</h3><p>Movio includes an offline starter selection. The runtime may vary by edition. '+(config?'Online discovery and movie-title search use the TMDB catalog.':'No metadata API connected; artwork, trailers and current offers are unavailable. You can still use every local feature.')+'</p><p>'+(config?'<img class="tmdb-attribution-mark" src="tmdb-attribution.svg" alt="TMDB" width="92"><br>This product uses the TMDB API but is not endorsed or certified by TMDB. ':'TMDB is the optional metadata provider. ')+'Offer data, when checked, is powered by JustWatch. '+link('TMDB','https://www.themoviedb.org')+' · '+link('Letterboxd export','https://letterboxd.com/user/exportdata/')+'</p></section>';
+ '<section class="profile-section"><div class="section-head"><h3>Favorite Films</h3>'+btn(icon('plus',16)+' Add film','nav','secondary edit-control','search','aria-label="Find a film"')+'</div>'+(favoriteFilms.length?'<div class="favorite-strip">'+favoriteFilms.map(f=>'<button type="button" data-action="details" data-id="'+f.id+'" class="favorite-card">'+poster(f)+'<strong>'+esc(f.title)+'</strong><span>'+f.year+'</span></button>').join('')+'</div>':'<p class="muted">Add a favorite from any film’s details to shape your recommendations.</p>')+'</section><h2 class="profile-group-title">Library tools</h2><button class="panel import-link" type="button" data-action="import">'+icon('file',28)+'<span><strong>Letterboxd import</strong><small>Import history from your own ZIP or CSV</small></span><span aria-hidden="true">›</span></button><section class="profile-section"><h3>Import history</h3>'+(state.imports.length?state.imports.slice().reverse().map(b=>'<div class="import-row"><div><strong>'+esc(new Date(b.at).toLocaleDateString())+'</strong><span>'+(b.undone?'Undo completed':'Imported')+'</span></div>'+(b.undone?'':btn('Undo batch','undo-import','secondary edit-control',b.id))+'</div>').join(''):'<p class="muted">No imports yet.</p>')+'</section><section class="panel privacy"><h3>Your data stays yours</h3><p class="muted">'+(accounts.accountMode?'Account mode syncs saved ratings, notes, preferences and import history to your private account. Original import files are not uploaded.':'Guest mode stores your library only in this browser. Clearing browser data removes the guest library.')+'</p><div class="stack">'+btn('Export my data','export','secondary full')+(accounts.accountMode?'':btn('Restore a Movio JSON backup','restore-backup','secondary full')+'<input id="movio-backup-file" type="file" accept="application/json,.json" hidden>'+btn('Delete all local data','delete-data','text-button danger'))+'</div></section><section class="credits"><h3>About Movio</h3><p>The runtime may vary by edition. '+(config?'Online discovery and movie-title search use the TMDB catalog.':'No metadata API connected; artwork, trailers and current offers are unavailable. Your movie library is still available.')+'</p><p>'+(config?'<img class="tmdb-attribution-mark" src="tmdb-attribution.svg" alt="TMDB" width="92"><br>This product uses the TMDB API but is not endorsed or certified by TMDB. ':'TMDB is the optional metadata provider. ')+'Offer data, when checked, is powered by JustWatch. '+link('TMDB','https://www.themoviedb.org')+' · '+link('Letterboxd export','https://letterboxd.com/user/exportdata/')+'</p></section>';
 }
 function currentPlan(){return importPreview?importPlan(importPreview,state,films):[];}
 function importPage(){
@@ -320,15 +348,16 @@ function importPage(){
  content+='<p class="help">'+link('Need help exporting from Letterboxd?','https://letterboxd.com/user/exportdata/')+'</p>';main.innerHTML=content;
 }
 let selectedImportFile=null;
+function authPage(){main.innerHTML='<div id="movio-account"></div>';}
 function render({scroll=false,enter=false}={}){
  const retainFeedFocus=page==='discover'&&!!document.activeElement?.closest('.reel-card');
- refreshFilmIndex();cancelSwipe();main.dataset.page=page;main.parentElement.dataset.page=page;headerRender();({discover,search:searchPage,library:libraryPage,details:detailsPage,profile:profilePage,import:importPage})[page]();
- if(page==='profile')mountAccount($('#movio-account'),accounts);
+ refreshFilmIndex();cancelSwipe();main.dataset.page=page;main.parentElement.dataset.page=page;headerRender();({discover,search:searchPage,library:libraryPage,details:detailsPage,profile:profilePage,import:importPage,auth:authPage})[page]();
+ if(page==='profile'||page==='auth')mountAccount($('#movio-account'),accounts,{screen:page==='auth'});
  if(!storageOK){const b=document.createElement('p');b.className='notice';b.textContent='Browser storage unavailable. Your changes may be lost when you close the page.';main.prepend(b);}
  observeArtwork();if(retainFeedFocus)$('#swipe-card')?.focus({preventScroll:true});if(scroll)window.scrollTo({top:0,behavior:'instant'});if(enter&&page!=='discover')enterView(main);
 }
-function goto(p){page=p;filterOpen=false;render({scroll:true,enter:true});}
-function openDetails(id){const f=byId(id);if(!f)return;backPage=page==='details'?backPage:page;detailReason=currentPick?.film.id===id?currentPick.reasons:[];detailId=id;page='details';render({scroll:true,enter:true});if(config)loadProvider(id,{auto:true});}
+function goto(p){if(p!=='profile')avatarPickerOpen=false;if(p!=='search'){clearTimeout(searchTimer);if(remoteSearch.pending){remoteSearch.request?.abort();remoteSearch=freshPages();remoteSearchSubmitted=false;}}page=p;filterOpen=false;render({scroll:true,enter:true});}
+function openDetails(id){const f=byId(id);if(!f)return;clearTimeout(searchTimer);backPage=page==='details'?backPage:page;detailReason=currentPick?.film.id===id?currentPick.reasons:[];detailId=id;page='details';render({scroll:true,enter:true});if(config)loadProvider(id,{auto:true});}
 function resetSession(){session={passed:[],taken:[],interested:[]};lastSwipe=null;undoHistory=[];spotlightId=null;feedAnchorId=null;nextReelId=null;}
 function changeIntent(){resetSession();render();}
 function updateFilm(id,patch){updateLibrary(state,id,patch);save();}
@@ -346,7 +375,12 @@ function act(action,id){
  switch(action){
  case 'more-discover':void loadBrowse(true);return;
  case 'more-search':void runRemoteSearch(true);return;
+ case 'avatar-picker':{const wasProfile=page==='profile';avatarPickerOpen=wasProfile?!avatarPickerOpen:true;if(wasProfile){render();if(avatarPickerOpen)$('#avatar-picker .avatar-option[aria-pressed=true]')?.focus({preventScroll:true});else header.querySelector('.avatar-button')?.focus({preventScroll:true});}else{goto('profile');$('#avatar-picker .avatar-option[aria-pressed=true]')?.focus({preventScroll:true});}return;}
+ case 'avatar-picker-close':avatarPickerOpen=false;render();header.querySelector('.avatar-button')?.focus({preventScroll:true});return;
+ case 'avatar-select':if(validAvatar(id)){state.profile.avatar=id;const saved=save();render();main.querySelector('[data-action=avatar-select][data-id='+id+']')?.focus({preventScroll:true});if(saved)showToast('Avatar updated.');}return;
  case 'nav':goto(id);return;
+ case 'auth-screen':if(accounts.enabled&&!accounts.account)goto('auth');return;
+ case 'auth-back':goto('profile');return;
  case 'back':goto(page==='import'?'profile':backPage);return;
  case 'filters':filterOpen=!filterOpen;render();return;
  case 'close-filters':filterOpen=false;render();return;
@@ -406,12 +440,12 @@ document.addEventListener('change',async e=>{
 });
 document.addEventListener('submit',async e=>{
  e.preventDefault();const form=e.target;
- if(form.id==='movio-auth-form'){await accountSubmit(accounts,form,e.submitter?.value||accounts.authMode).catch(()=>showToast('Account action could not finish. Try again.'));return;}
+ if(form.id==='movio-auth-form'){await accountSubmit(accounts,form,e.submitter?.value||(accounts.authMode==='confirm'?'resend':accounts.authMode)).catch(()=>showToast('Account action could not finish. Try again.'));return;}
  const fd=new FormData(form);
  if(form.id==='mood-form'){query=String(fd.get('mood')).trim();intent=parseIntent(query);filterOpen=false;changeIntent();}
  else if(form.id==='filter-form'){if(intent.needsReview&&!confirm('Continue using only the supported filters shown? Unverified criteria will not be applied.'))return;if(intent.needsReview)query='';const max=fd.get('max'),min=fd.get('min');intent={max:max?Number(max):null,min:min?Number(min):null,inclusive:fd.get('inclusive')==='yes',minInclusive:fd.get('min-inclusive')==='yes',genres:fd.getAll('genres'),exclude:fd.getAll('exclude'),languages:fd.getAll('languages'),traits:fd.getAll('traits'),rewatch:fd.has('rewatch'),warnings:[]};if(intent.max!==null&&intent.min!==null&&intent.min>intent.max)intent.warnings.push("Minimum exceeds maximum; no film can satisfy both.");filterOpen=false;changeIntent();}
  else if(form.id==='movie-form'){const prev=state.library[detailId],rating=Number(fd.get('rating'))||null,date=String(fd.get('date')||'');const watchDates=[...new Set([...(prev?.watchDates||[]),...(date?[date]:[])])].sort();updateFilm(detailId,{rating,watchDates,review:String(fd.get('review')||'')});render();showToast('Diary saved.');}
- else if(form.id==='profile-form'){const region=String(fd.get('region'));if(!countries[region])return;state.profile.name=String(fd.get('name')).trim().slice(0,40);state.profile.region=region;save();profileEditing=false;render();}
+ else if(form.id==='profile-form'){const region=String(fd.get('region'));if(!countries[region])return;state.profile.name=cleanName(fd.get('name'));state.profile.region=region;save();profileEditing=false;render();}
  else if(form.id==='import-form'){
   if(!selectedImportFile){importError='Choose a file first.';render();return;}
   const operation=accountGeneration;importBusy=true;importError='';importPreview=null;importSummary=null;const category=String(fd.get('kind')||'');render();
@@ -419,9 +453,9 @@ document.addEventListener('submit',async e=>{
  }
 });
 let lastCloudCheck=0;
-function refreshCloudIfSafe(){if(document.visibilityState!=='visible'||!accounts.accountMode||accounts.dirty||accounts.busy||!['profile','library'].includes(page)||profileEditing||document.activeElement?.matches('input,select,textarea')||Date.now()-lastCloudCheck<30000)return;lastCloudCheck=Date.now();accounts.refresh().catch(()=>{});}
+function refreshCloudIfSafe(){if(document.visibilityState!=='visible'||!accounts.accountMode||accounts.dirty||accounts.busy||!['profile','library'].includes(page)||profileEditing||avatarPickerOpen||document.activeElement?.matches('input,select,textarea')||Date.now()-lastCloudCheck<30000)return;lastCloudCheck=Date.now();accounts.refresh().catch(()=>{});}
 window.addEventListener('focus',refreshCloudIfSafe);document.addEventListener('visibilitychange',refreshCloudIfSafe);setInterval(refreshCloudIfSafe,60000);
 window.addEventListener('beforeunload',e=>{if(accounts.dirty){e.preventDefault();e.returnValue='';}});
 installPressFeedback();render();
-fetch('./api/config',{cache:'no-store'}).then(r=>r.ok?r.json():{}).then(d=>{accounts.setup(d.account).then(()=>{if(accounts.didReceiveCallback&&!accounts.accountMode&&page!=='profile')goto('profile');}).catch(()=>showToast('Sign-in is unavailable. Guest mode still works.'));config=d.tmdb===true;if(config)void loadBrowse();if(page==='details'){patchDetailsMetadata(detailId);loadProvider(detailId,{auto:true});}else if(page==='profile')render();else {observeArtwork();if(page==='discover'&&currentPick&&!filterOpen&&config){loadProvider(currentPick.film.id,{auto:true});scheduleNext(currentPick.film.id,nextReelId);}}}).catch(()=>{});
+fetch('./api/config',{cache:'no-store'}).then(r=>r.ok?r.json():{}).then(d=>{accounts.setup(d.account).then(()=>{if(accounts.didReceiveCallback&&!accounts.accountMode&&page!=='auth')goto('auth');}).catch(()=>showToast('Sign-in is unavailable. Guest mode still works.'));config=d.tmdb===true;if(config)void loadBrowse();if(page==='details'){patchDetailsMetadata(detailId);loadProvider(detailId,{auto:true});}else if(page==='profile')render();else if(page==='search'){const help=$('#search-help');if(help&&config)help.textContent='Search movie titles in the TMDB catalog. The title you enter is sent to TMDB.';renderSearchResults();queueSearch();}else {observeArtwork();if(page==='discover'&&currentPick&&!filterOpen&&config){loadProvider(currentPick.film.id,{auto:true});scheduleNext(currentPick.film.id,nextReelId);}}}).catch(()=>{});
 if(!document.documentElement.hasAttribute('data-apk')&&'serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});

@@ -45,7 +45,7 @@ async def once(browser):
  await page.locator("#detail-cast .cast-card").first.wait_for();out["details_cast_ms"]=ms(t)
  await page.locator("#detail-media [data-art-state=loaded] img").first.wait_for();out["details_backdrop_ms"]=ms(t)
  await page.get_by_role("button",name="Save to Watchlist").click()
- t=time.perf_counter();await page.get_by_role("navigation").get_by_role("button",name="My Movies").click();await page.get_by_role("button",name="Watchlist (1)").click();await page.locator(".film-row").first.wait_for();out["library_row_ms"]=ms(t)
+ t=time.perf_counter();await page.get_by_role("navigation").get_by_role("button",name="My Movies").click();await page.get_by_role("button",name="Watchlist",exact=True).click();await page.locator(".film-row").first.wait_for();out["library_row_ms"]=ms(t)
  t=time.perf_counter();await page.locator(".film-row").first.click();await page.locator("#detail-cast .cast-card").first.wait_for();out["warm_detail_cast_ms"]=ms(t)
  out["api_calls"]=counts.copy();await ctx.close();return out
 async def main():

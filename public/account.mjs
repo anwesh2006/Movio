@@ -1,5 +1,6 @@
 // Browser library sync: guest localStorage is never automatically uploaded or replaced.
 import {initialState} from './engine.mjs';
+import {AVATARS,avatarGraphic} from './avatars.mjs';
 const obj=x=>!!x&&typeof x==='object'&&!Array.isArray(x);
 const strList=x=>Array.isArray(x)&&x.every(v=>typeof v==='string');
 const safeId=s=>typeof s==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,179}$/.test(s)&&!['__proto__','constructor','prototype'].includes(s);
@@ -7,11 +8,20 @@ const uuid=s=>typeof s==='string'&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}
 const clone=x=>structuredClone(x);
 const error=(s)=>new Error(s);
 const stamp=()=>Date.now();
+export function cleanName(value){return typeof value==='string'?value.replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,40):'';}
+const validAvatar=id=>typeof id==='string'&&AVATARS.includes(id);
+export function profileAvatar(profile){return validAvatar(profile?.avatar)?profile.avatar:'orbit';}
+export function displayName(profile,account){return cleanName(profile?.name)||(account?'Your profile':'Guest viewer');}
+function identityFromUser(user){
+ const m=user?.user_metadata||{};return {name:cleanName(m.movio_display_name),avatar:validAvatar(m.movio_avatar)?m.movio_avatar:''};
+}
 const emailAddress=v=>typeof v==='string'&&v.length<=254&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
-export function validateCredentials(action,email,password){
+export function validateCredentials(action,email,password,{name='',avatar=''}={}){
  if(!emailAddress(email))return 'Enter a valid email address.';
  if(action==='resend')return '';
  if(typeof password!=='string'||!password.length)return 'Enter your password.';
+ if(action==='signup'&&!cleanName(name))return 'Enter a display name.';
+ if(action==='signup'&&avatar&&!validAvatar(avatar))return 'Choose an available avatar.';
  if(action==='signup'&&(password.length<10||new TextEncoder().encode(password).length>72))return 'Choose a password with at least 10 characters and no more than 72 UTF-8 bytes.';
  if(password.length>512)return 'Password is too long.';
  return '';
@@ -36,7 +46,7 @@ function goodRow(r){return obj(r)&&strList(r.watchDates)&&typeof r.review==='str
 export function validDocument(s){
  if(!obj(s)||s.version!==1||!obj(s.profile)||!obj(s.library)||!Array.isArray(s.imports))return false;
  const p=s.profile; if(typeof p.name!=='string'||typeof p.region!=='string'||!['genres','traits','languages','avoid','favorites'].every(k=>strList(p[k])))return false;
- if(!p.favorites.every(safeId))return false;
+ if(!p.favorites.every(safeId)||p.avatar!==undefined&&p.avatar!==null&&p.avatar!==''&&!validAvatar(p.avatar))return false;
  if(!cleanKeys(s))return false;
  for(const [id,r] of Object.entries(s.library))if(!safeId(id)||!goodRow(r))return false;
  for(const b of s.imports)if(!obj(b)||!safeId(b.id)||!strList(b.keys)||!Number.isInteger(b.imported)||typeof b.at!=='string'||!obj(b.before)||!obj(b.changed)||
@@ -51,12 +61,20 @@ export function parseBackup(text){
  if(!validDocument(x))throw Error('This Movio backup is malformed or its version is unsupported.');
  const {version,profile,library,imports,remoteFilms}=x;return {version,profile,library,imports,...(remoteFilms?{remoteFilms}:{})};
 }
-const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+function same(a,b){
+ if(a===b)return true;if(!a||!b||typeof a!=='object'||typeof b!=='object'||Array.isArray(a)!==Array.isArray(b))return false;
+ const keys=Object.keys(a);return keys.length===Object.keys(b).length&&keys.every(k=>Object.hasOwn(b,k)&&same(a[k],b[k]));
+}
 const meaningful=s=>!!s&&(Object.keys(s.library||{}).length||s.imports?.length||!same(s.profile,initialState().profile));
+function libraryContent(s){
+ if(!s)return false;
+ const p={...s.profile},base={...initialState().profile};delete p.name;delete p.avatar;delete base.name;delete base.avatar;
+ return !!(Object.keys(s.library||{}).length||s.imports?.length||!same(p,base));
+}
 export class AccountSync {
  constructor({loadGuest,applyState,onStatus=()=>{},fetcher=(...args)=>globalThis.fetch(...args),storage,now=stamp,authFactory,confirmAction,locationObj,historyObj}){
   Object.assign(this,{loadGuest,applyState,onStatus,fetcher,storage,now,authFactory,confirmAction,locationObj,historyObj});
-  this.enabled=false;this.phase='guest';this.authBusy=false;this.authMode='signin';this.emailInput='';this.account=null;this.rev=0;this.dirty=false;this.seq=0;this.epoch=0;this.busy=false;this.message='';this.doc=null;
+  this.enabled=false;this.phase='guest';this.authBusy=false;this.authMode='signin';this.emailInput='';this.nameInput='';this.avatarInput='';this.account=null;this.rev=0;this.dirty=false;this.seq=0;this.epoch=0;this.busy=false;this.message='';this.doc=null;
  }
  emit(){this.onStatus();}
  get accountMode(){return !!this.account&&this.doc!==null;}
@@ -99,25 +117,27 @@ export class AccountSync {
   if(this.authBusy||this.account||this.canonicalMismatch)return;
   this.authMode=mode==='signup'?'signup':'signin';this.message='';this.emit();
  }
- async credentials(action,email,password=''){
+ async credentials(action,email,password='',identity={}){
   if(!this.enabled||this.canonicalMismatch||this.account||this.busy||this.authBusy||!['signup','signin','resend'].includes(action))return;
   email=String(email||'').trim();this.emailInput=email.slice(0,254);
-  const validation=validateCredentials(action,email,password);if(validation){this.message=validation;this.emit();return;}
+  if(action==='signup'){this.nameInput=cleanName(identity.name);this.avatarInput=String(identity.avatar||'');}
+  const validation=validateCredentials(action,email,password,{name:this.nameInput,avatar:this.avatarInput});if(validation){this.message=validation;this.emit();return;}
   this.authBusy=true;this.message='';this.emit();
   const redirect=new URL('./',this.loc.href);redirect.search='';redirect.hash='';
   try{
    if(action==='signup'||action==='resend')this.storage.setItem(this.prefix+'started',String(this.now()));
    let result;
-   if(action==='signup')result=await this.auth.signUp({email,password,options:{emailRedirectTo:redirect.href}});
+   if(action==='signup')result=await this.auth.signUp({email,password,options:{emailRedirectTo:redirect.href,
+      data:{movio_display_name:this.nameInput,...(this.avatarInput?{movio_avatar:this.avatarInput}:{})}}});
    else if(action==='resend')result=await this.auth.resend({type:'signup',email,options:{emailRedirectTo:redirect.href}});
    else result=await this.auth.signInWithPassword({email,password});
    // Never persist a password or display provider responses, which can contain private data.
    if(result.error){
     if(action!=='signin')this.storage.removeItem(this.prefix+'started');
-    this.message=authMessage(action,result.error);return;
+    this.message=authMessage(action,result.error);if(result.error?.code==='email_not_confirmed')this.authMode='confirm';return;
    }
    if(action==='resend'||action==='signup'&&!result.data?.session){
-    this.authMode='signin';this.message=action==='signup'?'If confirmation is needed, check your inbox for an email from Movio. After confirming, sign in below.':'If this address needs confirmation, check your inbox for a new email.';return;
+    this.authMode='confirm';this.message=action==='signup'?'If confirmation is needed, we sent a confirmation email. Check your inbox and follow the link before signing in.':'If this address needs confirmation, check your inbox for a new email.';return;
    }
    await this.resume();
   }catch{this.message=authMessage(action,null);}
@@ -139,11 +159,11 @@ export class AccountSync {
   if(verified.error||!uuid(verified.data?.user?.id)||verified.data.user.id!==session.user?.id){
    if(this.account)this.toGuest();this.message='Account verification is unavailable. Guest data has not been uploaded.';this.emit();return;
   }
-  if(this.account?.id!==verified.data.user.id){if(this.account)this.toGuest();this.account={id:verified.data.user.id,email:verified.data.user.email||''};this.epoch++;}
+  if(this.account?.id!==verified.data.user.id){if(this.account)this.toGuest();this.account={id:verified.data.user.id,email:verified.data.user.email||'',...identityFromUser(verified.data.user)};this.epoch++;}
   await this.load();
  }
  toGuest(){
-  this.epoch++;clearTimeout(this.timer);this.account=null;this.doc=null;this.rev=0;this.dirty=false;this.busy=false;this.phase='guest';this.authMode='signin';this.emailInput='';this.message='';
+  this.epoch++;clearTimeout(this.timer);this.account=null;this.doc=null;this.rev=0;this.dirty=false;this.busy=false;this.phase='guest';this.authMode='signin';this.emailInput='';this.nameInput='';this.avatarInput='';this.message='';
   this.applyState(clone(this.loadGuest()),'guest');this.emit();
  }
  key(){return this.prefix+'draft.'+this.account.id;}
@@ -158,11 +178,23 @@ export class AccountSync {
   if(sessionError||!session||session.user?.id!==uid||this.account?.id!==uid)throw error('Session changed');
   const response=await this.fetcher(this.c.url+'/rest/v1/'+path,{...opts,cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',
    headers:{apikey:this.c.key,Authorization:'Bearer '+session.access_token,'Content-Type':'application/json'}});
-  if(!response.ok)throw error('Cloud request failed');return response.json();
+  if(!response.ok){
+   const err=error('Cloud request failed');
+   // Only a missing normalized RPC allows the compatibility read. A network,
+   // authorization or database failure must remain visible rather than masked.
+   if(response.status===404){try{err.normalizedRPCMissing=(await response.json())?.code==='PGRST202';}catch{/* not a missing-RPC response */}}
+   throw err;
+  }
+  return response.json();
  }
  async read(){
   const uid=this.account.id;
-  const rows=await this.api('movio_libraries?select=revision,document&user_id=eq.'+encodeURIComponent(uid)+'&limit=1');
+  let rows;
+  try{rows=await this.api('rpc/movio_read_library',{method:'POST',body:'{}'});}
+  catch(err){
+   if(!err?.normalizedRPCMissing)throw err;
+   rows=await this.api('movio_libraries?select=revision,document&user_id=eq.'+encodeURIComponent(uid)+'&limit=1');
+  }
   if(!Array.isArray(rows)||rows.length>1)throw error('Unexpected cloud result');
   if(!rows.length)return {revision:0,document:initialState()};
   const r=rows[0];if(!Number.isSafeInteger(r.revision)||r.revision<1||!validDocument(r.document))throw error('Unsupported cloud data');
@@ -178,7 +210,16 @@ export class AccountSync {
    if(draft&&(!same(draft.doc,remote.document)||draft.revision===remote.revision)){
     this.rev=draft.revision;this.doc=draft.doc;this.dirty=true;this.phase=this.rev===remote.revision?'pending':'conflict';
    }else{this.rev=remote.revision;this.doc=remote.document;this.dirty=false;this.clearDraft();this.phase='synced';}
-   this.message='';this.applyState(clone(this.doc),'account');this.emit();
+   this.message='';
+   if(!draft&&this.rev===0&&this.account&&(this.account.name||this.account.avatar)){
+    const seeded=clone(this.doc);
+    if(this.account.name)seeded.profile.name=this.account.name;
+    if(this.account.avatar)seeded.profile.avatar=this.account.avatar;
+    // The account row remains owner-bound; user_metadata is presentation only.
+    // A CAS protects even this first-write identity seed against concurrent logins.
+    this.record(seeded);
+   }
+   this.applyState(clone(this.doc),'account');this.emit();
   }catch{if(this.isLive(e,u)){this.phase='error';this.message='Could not load your account copy. Your data was not overwritten.';this.emit();}}
   finally{if(this.isLive(e,u)){this.busy=false;this.emit();if(this.phase==='pending')this.queue();}}
  }
@@ -208,11 +249,16 @@ export class AccountSync {
   finally{if(this.isLive(e,u)){this.busy=false;this.emit();if(this.phase==='pending')this.queue();}}
  }
  async refresh(){if(this.dirty||this.busy)return;await this.load();}
+ canCopyGuest(){return !!(this.accountMode&&!this.dirty&&!libraryContent(this.doc)&&meaningful(this.loadGuest()));}
  async copyGuest(){
-  if(!this.accountMode||this.busy||this.dirty||this.rev!==0||meaningful(this.doc))return;
+  if(this.busy||!this.canCopyGuest())return;
   const guest=this.loadGuest();if(!validDocument(guest)||!meaningful(guest))return;
   if(!this.confirmAction('Copy your guest library, including private diary notes, ratings, preferences and import history, to your signed-in Supabase account? The guest copy stays on this device.'))return;
-  if(!this.record(guest))return;this.applyState(clone(guest),'account');await this.flush();
+  // Identity belongs to the signed-in account, not the old guest browser.
+  const next=clone(guest);const p=this.doc.profile;next.profile.name=cleanName(p.name)||cleanName(this.account.name)||cleanName(next.profile.name);
+  if(validAvatar(p.avatar))next.profile.avatar=p.avatar;
+  else if(validAvatar(this.account.avatar))next.profile.avatar=this.account.avatar;
+  if(!this.record(next))return;this.applyState(clone(next),'account');await this.flush();
  }
  async resolve(which){
   if(!this.accountMode||this.phase!=='conflict'||this.busy)return;
@@ -239,19 +285,36 @@ export class AccountSync {
 }
 const h=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const btn=(t,a,off=false)=>'<button type="button" class="secondary" data-movio-account="'+a+'" '+(off?'disabled':'')+'>'+t+'</button>';
-export function mountAccount(el,m){
+function avatarOptions(m,disabledAttr){
+ return '<fieldset class="auth-avatar-pickers"><legend>Avatar <span class="muted">(optional)</span></legend><div class="auth-avatar-grid">'+
+ [''].concat(AVATARS.filter(id=>id!=='orbit')).map(id=>'<label class="auth-avatar-option"><input type="radio" name="avatar" value="'+h(id)+'"'+(id===m.avatarInput?' checked':'')+disabledAttr+' aria-label="'+h(id||'Use default avatar')+'"><span class="auth-avatar-circle">'+avatarGraphic(id||'orbit')+'</span><small>'+h(id||'Default')+'</small></label>').join('')+'</div></fieldset>';
+}
+export function mountAccount(el,m,{screen=false}={}){
  if(!el)return;if(!m.enabled){el.replaceChildren();return;}
- const signed=!!m.account,disabled=m.busy||m.authBusy,register=m.authMode==='signup';
+ const signed=!!m.account,disabled=m.busy||m.authBusy,register=m.authMode==='signup',checkInbox=m.authMode==='confirm';
  const statuses={synced:'Up to date',pending:'Changes queued',saving:'Saving…',conflict:'Sync paused: conflicting edits',loading:'Loading account…',error:'Sync unavailable'};
  const disabledAttr=disabled||m.canonicalMismatch?' disabled':'';
- const form='<form id="movio-auth-form" class="stack" method="post"><label>Email<input id="account-email" name="email" type="email" autocomplete="username" autocapitalize="none" maxlength="254" required value="'+h(m.emailInput||'')+'"'+disabledAttr+'></label><label>Password<input id="account-password" name="password" type="password" autocomplete="'+(register?'new-password':'current-password')+'" maxlength="512" required'+disabledAttr+'></label>'+
- (register?'<p class="footnote">Use at least 10 characters. A unique passphrase works well.</p>':'')+
- '<button type="submit" name="auth" value="'+(register?'signup':'signin')+'" class="primary full"'+disabledAttr+'>'+(m.authBusy?'Please wait…':register?'Create account':'Sign in')+'</button>'+
- btn(register?'Already have an account? Sign in':'Create an account',register?'mode-signin':'mode-signup',disabled||m.canonicalMismatch)+
- '<button type="submit" name="auth" value="resend" class="text-button" formnovalidate'+disabledAttr+'>Resend confirmation email</button></form>';
- el.innerHTML='<section class="panel privacy"><h3>'+ (signed?'Your account':'Sync across devices')+'</h3><p class="muted">'+(signed?h(m.account.email||'Signed in')+' · '+h(statuses[m.phase]||''):'Use email and password to keep a private movie library across devices. Guest data is never uploaded automatically.')+'</p><div class="stack">'+
- (!signed?form: (m.phase==='conflict'?btn('Use cloud copy','cloud',disabled)+btn('Use this tab’s copy','tab',disabled):m.phase==='error'?btn('Retry sync','retry',disabled):m.accountMode?btn('Refresh from cloud','refresh',disabled||m.dirty):'')+
- (m.accountMode&&m.rev===0&&!m.dirty&&meaningful(m.loadGuest())?btn('Copy guest library to empty account','guest',disabled):'')+btn('Sign out','logout',disabled))+
+ if(!signed&&!screen){
+  el.innerHTML='<section class="panel privacy auth-entry"><h3>Sync across devices</h3><p class="muted">Keep a private movie library across your devices. Guest data is never uploaded automatically.</p><button type="button" class="primary full" data-action="auth-screen"'+disabledAttr+'>Sign in or create an account</button>'+(m.message?'<p role="status">'+h(m.message)+'</p>':'')+'</section>';return;
+ }
+ if(!signed){
+  const email='<label>Email<input id="account-email" name="email" type="email" autocomplete="username" autocapitalize="none" maxlength="254" required value="'+h(m.emailInput||'')+'"'+disabledAttr+'></label>';
+  const action=register?'signup':'signin';
+  const submitText=m.authBusy?'Please wait…':register?'Create account':'Sign in';
+  const form='<form id="movio-auth-form" class="stack auth-form" method="post">'+
+   (register?'<label>Display name<input id="account-name" name="name" type="text" autocomplete="nickname" maxlength="40" required value="'+h(m.nameInput||'')+'"'+disabledAttr+'></label>':'')+
+   email+'<label>Password<input id="account-password" name="password" type="password" autocomplete="'+(register?'new-password':'current-password')+'" maxlength="512" required'+disabledAttr+'></label>'+
+   (register?'<p class="footnote">Use at least 10 characters. A unique passphrase works well.</p>'+avatarOptions(m,disabledAttr):'')+
+   '<button type="submit" name="auth" value="'+action+'" class="primary full"'+disabledAttr+'>'+submitText+'</button>'+
+   btn(register?'Already have an account? Sign in':'Create an account',register?'mode-signin':'mode-signup',disabled||m.canonicalMismatch)+
+   (!register?'<button type="submit" name="auth" value="resend" class="text-button" formnovalidate'+disabledAttr+'>Resend confirmation email</button>':'')+'</form>';
+  const confirmForm='<form id="movio-auth-form" class="stack auth-form" method="post">'+email+'<button type="submit" name="auth" value="resend" class="secondary full"'+disabledAttr+'>Resend confirmation email</button>'+btn('Sign in after confirming','mode-signin',disabled||m.canonicalMismatch)+'</form>';
+  el.innerHTML='<section class="auth-screen"><p class="auth-kicker">MOVIO ACCOUNT</p><h2 class="auth-title">'+(checkInbox?'Check your inbox':register?'Create your account':'Welcome back')+'</h2><p class="auth-lead">'+(checkInbox?'Confirm your email first. Then return here and sign in.':register?'Build a film diary that follows you to every screen.':'Sign in to pick up where you left off.')+'</p><div class="auth-card">'+
+   (checkInbox?'<div class="auth-inbox" role="status"><strong>Check your inbox</strong><p>'+h(m.message||'Open the confirmation link from Supabase, then sign in with your email and password.')+'</p></div>'+confirmForm:form+(m.message?'<p class="auth-inbox" role="status">'+h(m.message)+'</p>':''))+'</div><p class="footnote">Your guest library stays on this device until you explicitly copy it to your account.</p></section>';return;
+ }
+ el.innerHTML='<section class="panel privacy"><h3>Your account</h3><p class="muted">'+h(m.account.email||'Signed in')+' · '+h(statuses[m.phase]||'')+'</p><div class="stack">'+
+ (m.phase==='conflict'?btn('Use cloud copy','cloud',disabled)+btn('Use this tab’s copy','tab',disabled):m.phase==='error'?btn('Retry sync','retry',disabled):m.accountMode?btn('Refresh from cloud','refresh',disabled||m.dirty):'')+
+ (m.canCopyGuest()?btn('Copy guest library to empty account','guest',disabled):'')+btn('Sign out','logout',disabled)+
  '</div>'+(m.message?'<p role="status">'+h(m.message)+'</p>':'')+'</section>';
 }
 export async function accountAction(m,a){
@@ -261,7 +324,8 @@ export async function accountAction(m,a){
 }
 export async function accountSubmit(m,form,action){
  const email=form.elements.namedItem('email').value;
- const input=form.elements.namedItem('password'),password=action==='resend'?'':input.value;
- input.value=''; // The plaintext stays only in this short-lived function call.
- return m.credentials(action,email,password);
+ const input=form.elements.namedItem('password'),password=action==='resend'?'':input?.value||'';
+ if(input)input.value=''; // The plaintext stays only in this short-lived function call.
+ const identity={name:form.elements.namedItem('name')?.value||'',avatar:form.elements.namedItem('avatar')?.value||''};
+ return m.credentials(action,email,password,identity);
 }

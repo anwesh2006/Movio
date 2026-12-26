@@ -160,3 +160,9 @@ synthetic fixture media. Those fixture images are never shipped.
 - [Performance benchmarks](docs/benchmarks/README.md)
 
 This preview remains private under the owner’s personal/noncommercial TMDB access. Google OAuth and further Android releases are deliberately out of scope.
+
+### Account and search refinement
+
+The Profile header contains only a circular avatar and a clear profile identity. A signed-in user without a chosen display name is shown as "Your profile", not a guest. Email sign-up and sign-in are dedicated screens, with an explicit confirmation screen; display name and optional preset avatar are account preferences. Search automatically debounces intentional title queries and presents one catalog without local-count badges; offline results remain available if configured metadata is unavailable.
+
+The live database is backward-compatibly normalized: see [normalized database](docs/NORMALIZED_DATABASE.md). All existing revision-checked writes update normalized owner tables in the same transaction, and new browsers read via the normalized RPC. The original library snapshot remains the lossless rollback/compatibility source. Account and media access remain owner-only for the private preview.

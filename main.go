@@ -36,7 +36,7 @@ var imgPath = regexp.MustCompile(`(?i)^/[a-z0-9_.-]+\.(jpg|jpeg|png|webp)$`)
 var trailerKey = regexp.MustCompile(`^[A-Za-z0-9_-]{11}$`)
 var staticTypes = map[string]string{
 	"/reel.mjs":    "application/javascript; charset=utf-8",
-	"/account.mjs": "application/javascript; charset=utf-8", "/auth-client.mjs": "application/javascript; charset=utf-8",
+	"/avatars.mjs": "application/javascript; charset=utf-8", "/account.mjs": "application/javascript; charset=utf-8", "/auth-client.mjs": "application/javascript; charset=utf-8",
 	"/index.html": "text/html; charset=utf-8", "/app.mjs": "application/javascript; charset=utf-8",
 	"/motion.mjs": "application/javascript; charset=utf-8", "/catalog.mjs": "application/javascript; charset=utf-8",
 	"/remote-catalog.mjs": "application/javascript; charset=utf-8", "/engine.mjs": "application/javascript; charset=utf-8", "/importer.mjs": "application/javascript; charset=utf-8",

@@ -5,10 +5,15 @@ import {AccountSync,validConfig} from '../public/account.mjs';
 const userA={id:'10000000-0000-4000-8000-000000000001',email:'a@example.invalid',email_confirmed_at:'2026-01-01T00:00:00Z'},userB={id:'20000000-0000-4000-8000-000000000002',email:'b@example.invalid',email_confirmed_at:'2026-01-01T00:00:00Z'};
 const conf={url:'https://abcdefghijklmnopqrst.supabase.co',key:'sb_publishable_mocked_public_only'};
 const mem=()=>{const m=new Map();return {getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,String(v)),removeItem:k=>m.delete(k)}};
-function fakeServer(){const rows=new Map(),calls=[];let fail=false;return {rows,calls,setFailure:b=>fail=b,async fetcher(url,opts){
+function fakeServer(){const rows=new Map(),calls=[];let fail=false,readFailure=null;return {rows,calls,setFailure:b=>fail=b,setReadFailure:x=>readFailure=x,async fetcher(url,opts){
  const id=opts.headers.Authorization.slice(7);calls.push([id,url,opts.method||'GET']);
  if(fail)return {ok:false};if(![userA.id,userB.id].includes(id))return {ok:false};
- if(url.includes('/rpc/')){let {expected_revision:r,new_document:d}=JSON.parse(opts.body);let n=0;if((rows.get(id)?.revision||0)===r){n=r+1;rows.set(id,{revision:n,document:d});}return {ok:true,json:async()=>n};}
+ if(url.includes('/rpc/movio_read_library')){
+  assert.equal(opts.method,'POST');assert.equal(opts.body,'{}');
+  if(readFailure)return {ok:false,status:readFailure.status,json:async()=>({code:readFailure.code})};
+  return {ok:true,json:async()=>rows.has(id)?[structuredClone(rows.get(id))]:[]};
+ }
+ if(url.includes('/rpc/movio_save_library')){let {expected_revision:r,new_document:d}=JSON.parse(opts.body);let n=0;if((rows.get(id)?.revision||0)===r){n=r+1;rows.set(id,{revision:n,document:d});}return {ok:true,json:async()=>n};}
  assert.ok(url.includes('user_id=eq.'+id));return {ok:true,json:async()=>rows.has(id)?[structuredClone(rows.get(id))]:[]};}}}
 async function setup(server,u=userA,opts={}){
  let session=u?{access_token:u.id,user:u}:null,s=opts.storage||mem(),current;
@@ -58,8 +63,8 @@ test('email/password input validation, confirmation-required and explicit-only r
  const f=fakeServer(),{m}=await setup(f,null);const calls=[];
  const fn=async name=>{calls.push(name);return {data:{session:null}};};
  m.auth.signUp=async()=>fn('signup');m.auth.resend=async()=>fn('resend');
- await m.credentials('signup','invalid','long-password');await m.credentials('signup','a@example.invalid','short');
- assert.equal(calls.length,0);await m.credentials('signup','a@example.invalid','valid-passphrase');
+ await m.credentials('signup','invalid','long-password');await m.credentials('signup','a@example.invalid','short',{name:'Fixture Name'});
+ assert.equal(calls.length,0);await m.credentials('signup','a@example.invalid','valid-passphrase',{name:'Fixture Name',avatar:'moon'});
  assert.deepEqual(calls,['signup']);assert.match(m.message,/confirm/i);assert.equal(m.accountMode,false);assert.equal(f.calls.length,0);
  await m.credentials('resend','a@example.invalid');assert.deepEqual(calls,['signup','resend']);
  m.auth.signInWithPassword=async()=>({error:{code:'email_not_confirmed',status:400,message:'secret should not echo'}});
@@ -67,4 +72,44 @@ test('email/password input validation, confirmation-required and explicit-only r
 });
 test('an unconfirmed session returned by provider cannot open or write account data',async()=>{
  const f=fakeServer(),{m}=await setup(f,{...userA,email_confirmed_at:undefined});assert.equal(m.accountMode,false);assert.equal(f.calls.length,0);assert.match(m.message,/confirm your email/i);
+});
+
+test('signup submits display metadata but never persists password in the application document',async()=>{
+ const f=fakeServer(),{m,s}=await setup(f,null);let args;
+ m.auth.signUp=async value=>{args=value;return {data:{session:null}};};
+ await m.credentials('signup','a@example.invalid','valid-passphrase',{name:'',avatar:''});assert.equal(args,undefined);
+ await m.credentials('signup','a@example.invalid','valid-passphrase',{name:'Alice',avatar:'https://invalid.example'});assert.equal(args,undefined);
+ await m.credentials('signup','a@example.invalid','valid-passphrase',{name:' Alice ',avatar:'moon'});
+ assert.deepEqual(args.options.data,{movio_display_name:'Alice',movio_avatar:'moon'});assert.equal(m.authMode,'confirm');assert.equal(m.doc,null);assert.equal(f.calls.length,0);
+});
+test('first confirmed signup seeds identity once, guest copy remains explicit and preserves the account name and avatar',async()=>{
+ const f=fakeServer(),signed={...userA,user_metadata:{movio_display_name:'Alice',movio_avatar:'moon'}};
+ const {m}=await setup(f,signed);assert.equal(m.doc.profile.name,'Alice');assert.equal(m.doc.profile.avatar,'moon');
+ await m.flush();assert.equal(f.rows.get(userA.id).revision,1);assert.equal(m.canCopyGuest(),true);
+ m.confirmAction=()=>false;await m.copyGuest();assert.equal(f.rows.get(userA.id).revision,1);
+ m.confirmAction=()=>true;await m.copyGuest();assert.equal(f.rows.get(userA.id).revision,2);
+ assert.equal(m.doc.profile.name,'Alice');assert.equal(m.doc.profile.avatar,'moon');
+ const edited=structuredClone(m.doc);edited.profile.name='Edited';edited.profile.avatar='cat';m.record(edited);await m.flush();
+ const {m:next}=await setup(f,signed);assert.equal(next.doc.profile.name,'Edited');assert.equal(next.doc.profile.avatar,'cat');assert.equal(next.rev,3);
+});
+test('display identity fallback never renders guest/email for signed-in users and rejects unsafe avatars',async()=>{
+ const {displayName,profileAvatar,validDocument}=await import('../public/account.mjs');
+ assert.equal(displayName({name:''},userA),'Your profile');assert.equal(displayName({name:''},null),'Guest viewer');
+ assert.equal(profileAvatar({avatar:'javascript:bad'}),'orbit');
+ const d=initialState();d.profile.avatar='javascript:bad';assert.equal(validDocument(d),false);d.profile.avatar='moon';assert.equal(validDocument(d),true);
+});
+
+test('new read uses normalized RPC; fallback only for missing PostgREST function',async()=>{
+ const f=fakeServer(),d=initialState();d.profile.name='Fixture';
+ f.rows.set(userA.id,{revision:1,document:d});
+ const {m}=await setup(f);assert.equal(m.rev,1);assert.equal(m.doc.profile.name,'Fixture');
+ assert.equal(f.calls.some(c=>c[1].includes('/rpc/movio_read_library')),true);
+ assert.equal(f.calls.some(c=>c[1].includes('/movio_libraries?')),false);
+ f.setReadFailure({status:404,code:'PGRST202'});await m.refresh();
+ assert.equal(m.phase,'synced');assert.equal(f.calls.at(-1)[1].includes('/movio_libraries?'),true);
+ for(const failure of [{status:401,code:'PGRST301'},{status:500,code:'XX000'},{status:404,code:'unrelated'}]){
+  f.setReadFailure(failure);const start=f.calls.length;await m.refresh();
+  assert.equal(m.phase,'error');assert.equal(m.doc.profile.name,'Fixture');
+  assert.equal(f.calls.slice(start).some(c=>c[1].includes('/movio_libraries?')),false);
+ }
 });
