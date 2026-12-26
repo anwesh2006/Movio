@@ -12,7 +12,7 @@ test -r "$platform"
 out="$here/android/build"; mkdir -p "$out"
 w="$(mktemp -d "$out/work.XXXXXX")"; mkdir -p "$w/assets/www" "$w/compiled" "$w/classes" "$w/dex"
 npm run build
-for f in index.html app.mjs catalog.mjs engine.mjs importer.mjs style.css manifest.webmanifest icon.svg; do cp "$here/dist/$f" "$w/assets/www/$f"; done
+for f in index.html app.mjs motion.mjs catalog.mjs engine.mjs importer.mjs style.css manifest.webmanifest icon.svg; do cp "$here/dist/$f" "$w/assets/www/$f"; done
 cp android/android-shell.js "$w/assets/www/"
 python3 - "$w/assets/www/index.html" <<'PY'
 from pathlib import Path

@@ -34,7 +34,7 @@ try:
   first=page.locator('.title-button h2').inner_text();assert first in ['Arrival','Ex Machina','Coherence','Moon']
   expect(page.locator('.reason')).to_contain_text('mood')
   snapshot('01-discover')
-  page.get_by_role('button',name='Pass',exact=True).click();assert page.locator('.title-button h2').inner_text()!=first
+  page.get_by_role('button',name='Pass',exact=True).click();expect(page.locator('.title-button h2')).not_to_have_text(first)
   page.get_by_role('button',name='Undo last choice').click();expect(page.locator('.title-button h2')).to_have_text(first)
   page.get_by_role('button',name='Interested').click();expect(page.get_by_role('heading',name='Movie Details')).to_be_visible()
   expect(page.get_by_text('Live availability unavailable',exact=False)).to_be_visible()

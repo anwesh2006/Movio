@@ -51,3 +51,29 @@ The Node suite tests parser, runtime boundaries, constraints, recommendation rea
 The original [engineering blueprint](docs/ARCHITECTURE.md) remains the roadmap: accounts and private synchronization (including database RLS), expanded licensed catalog and ingestion, training/evaluation, richer multilingual understanding, optional private review analysis, production hosting/safety/monitoring, privacy and multi-user QA. Do not market this local-first demo as a production service or guarantee provider links.
 
 The working name Movio remains subject to branding review. No affiliation with other products using the name; no movie streaming or media rehosting. No private data, provider keys, user reference images, raw benchmark datasets or copyrighted media in this repository.
+
+### Polished discovery preview
+
+The monochrome Lights Out interface uses a small, cancellable damped-spring
+helper (stiffness/damping/mass 400/28/0.6 for controls, 240/26/1.1 for the card).
+Drag left/right directly, or choose Pass/Interested; distance and velocity
+determine acceptance. A short/cancelled/vertical gesture does not consume a
+choice. Navigation enters in a capped stagger; reduced-motion settings
+disable spring travel and stagger. All motion is transform/opacity/scale.
+
+When the server's optional `TMDB_TOKEN` is set, artwork for visible catalog
+films loads using `GET /api/artwork?id=…`. This sends known film IDs only;
+reviews, notes, ratings, watch dates, and names stay on-device. The server
+strictly matches title, year and original language and accepts only actual
+image paths on TMDB's CDN. Ambiguous or unavailable results stay text-only.
+Actual images are reserved in stable aspect-ratio surfaces; the dark edge
+overlay appears only once a genuine image loads. Trailer and regional watch
+options remain separately verified via the existing movie-details adapter.
+Never put the token into the browser bundle, client configs or repository.
+
+Run `npm test`, `tests/browser_smoke.py`, and `tests/motion_artwork_smoke.py`
+with Playwright and Pillow installed. The latter intercepts its network for
+synthetic image fixtures and exercises real CDP touch events, lazy artwork,
+cancellation, pass/undo, navigation and reduced motion. The prior standalone
+Android pilot is still offline-only; this branch is for web design review,
+not an Android or public production release.

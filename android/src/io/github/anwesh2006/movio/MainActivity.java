@@ -24,7 +24,7 @@ public final class MainActivity extends Activity {
     private static final int PICK = 91, SAVE = 92;
     private static final Map<String,String> ASSETS = new HashMap<>();
     static {
-        for(String path : new String[]{"/app.mjs","/catalog.mjs","/engine.mjs","/importer.mjs","/android-shell.js"}) ASSETS.put(path,"application/javascript");
+        for(String path : new String[]{"/app.mjs","/motion.mjs","/catalog.mjs","/engine.mjs","/importer.mjs","/android-shell.js"}) ASSETS.put(path,"application/javascript");
         ASSETS.put("/index.html","text/html"); ASSETS.put("/style.css","text/css");
         ASSETS.put("/manifest.webmanifest","application/manifest+json"); ASSETS.put("/icon.svg","image/svg+xml");
     }

@@ -7,3 +7,13 @@ test('provider verified exact match, official only and real offers fixture',asyn
  await run({readToken:'fixture-token',fetchImpl:fixture},async url=>{let resp=await fetch(url+'/api/movie?id=arrival-2016&region=IN').then(r=>r.json());assert.equal(resp.trailer,'abcdefghijk');assert.deepEqual(resp.offers,[{kind:'Subscription',name:'Fixture provider'}]);assert.equal(resp.poster,'https://image.tmdb.org/t/p/w342/fixture.jpg');assert.equal(calls.length,2);await fetch(url+'/api/movie?id=arrival-2016&region=IN');assert.equal(calls.length,2);assert.equal((await fetch(url+'/api/movie?id=made-up&region=IN')).status,400);});
 });
 test('provider ambiguous match no fabricated data and no second lookup',async()=>{let count=0;let fixture=async()=>{count++;return new Response(JSON.stringify({results:[1,2].map(id=>({id,title:'Arrival',original_title:'Arrival',release_date:'2016-11-01',original_language:'en'}))}));};await run({readToken:'fixture',fetchImpl:fixture},async url=>{let p=await fetch(url+'/api/movie?id=arrival-2016&region=IN').then(r=>r.json());assert.match(p.error,/unambiguous/);assert.equal(count,1);});});
+test('artwork route is provider gated, scoped to real catalog, rejects arbitrary paths and caches the search',async()=>{
+ let calls=0;const fetchImpl=async(u)=>{calls++;assert.match(u,/api\.themoviedb\.org/);return new Response(JSON.stringify({results:[{id:1,title:'Arrival',release_date:'2016-11-01',original_language:'en',poster_path:'/fixture.jpg',backdrop_path:'https://evil.invalid/cover.png'}]}));};
+ await run({readToken:'fixture-token',fetchImpl},async url=>{
+  assert.equal((await fetch(url+'/api/artwork?id=foo')).status,400);
+  const r=await fetch(url+'/api/artwork?id=arrival-2016').then(r=>r.json());assert.deepEqual(r,{poster:'https://image.tmdb.org/t/p/w342/fixture.jpg',backdrop:null});
+  await fetch(url+'/api/artwork?id=arrival-2016');assert.equal(calls,1);
+ });
+ await run({readToken:''},async url=>assert.equal((await fetch(url+'/api/artwork?id=arrival-2016')).status,503));
+});
+test('ambiguous artwork matches never substitute guessed posters',async()=>run({readToken:'fixture',fetchImpl:async()=>new Response(JSON.stringify({results:[1,2].map(id=>({id,title:'Arrival',release_date:'2016-11-01',original_language:'en',poster_path:'/fake.jpg'}))}))},async url=>{assert.deepEqual(await fetch(url+'/api/artwork?id=arrival-2016').then(r=>r.json()),{poster:null,backdrop:null});}));

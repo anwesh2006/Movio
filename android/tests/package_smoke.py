@@ -12,7 +12,7 @@ csp=re.search(r'headers.put\("Content-Security-Policy","([^"]+)"\);',android_jav
 with zipfile.ZipFile(apk) as z:
     assert z.testzip() is None and z.read('classes.dex')[:4]==b'dex\n'
     files={n.removeprefix('assets/www/'):z.read(n) for n in z.namelist() if n.startswith('assets/www/')}
-for n in ['app.mjs','engine.mjs','importer.mjs','catalog.mjs','style.css','icon.svg','manifest.webmanifest']:
+for n in ['app.mjs','motion.mjs','engine.mjs','importer.mjs','catalog.mjs','style.css','icon.svg','manifest.webmanifest']:
     assert files[n]==(src/'public'/n).read_bytes(),n
 assert files['android-shell.js']==(src/'android/android-shell.js').read_bytes()
 mime={'.html':'text/html','.mjs':'application/javascript','.js':'application/javascript','.css':'text/css','.svg':'image/svg+xml','.webmanifest':'application/manifest+json'}
