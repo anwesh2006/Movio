@@ -1,6 +1,7 @@
-// No external player scripts, third-party tracking or media preloads. Only a
-// file the viewer supplies can play inline. Ordinary trailers open at source.
+// No external player scripts, tracking, or music. Only individually verified
+// silent clips and user-supplied files can play inline. Ordinary trailers open at source.
 import {DRAG, RELEASE, RATING, follower, reducedMotion, resistance, reelDecision} from './motion.mjs';
+import {curatedPreview} from './reel-clips.mjs';
 
 let activePlayback=null;
 const clips=new Map();
@@ -9,6 +10,8 @@ export function officialTrailer(key) {
   ? 'https://www.youtube.com/watch?v='+key : null;
 }
 export function ownPreview(id){return clips.get(id)||null;}
+export function playablePreview(id){return ownPreview(id)||curatedPreview(id);}
+export function togglePlayback(){activePlayback?.toggle?.();}
 export function forgetPreview(id){
  const clip=clips.get(id);if(!clip)return;
  if(activePlayback?.id===id)stopPlayback();
@@ -27,34 +30,37 @@ export function stopPlayback(){
  video.removeAttribute('src');video.load();video.remove();
 }
 export function mountPlayback(card,id){
- stopPlayback();const clip=ownPreview(id);if(!clip||!card?.isConnected)return;
- const slot=card.querySelector('.reel-media'),mediaControl=card.querySelector('[data-reel-play]'),sound=card.querySelector('[data-reel-sound]'),notice=card.querySelector('.player-notice');
+ stopPlayback();const clip=playablePreview(id);if(!clip||!card?.isConnected)return;
+ const slot=card.querySelector('.reel-media'),mediaControl=card.querySelector('[data-reel-play]'),sound=card.querySelector('[data-reel-sound]'),notice=card.querySelector('.player-notice'),progress=card.querySelector('.reel-progress i');
  if(!slot||!mediaControl||!sound)return;
- const video=document.createElement('video');video.className='own-video';
+ const video=document.createElement('video');video.className='own-video'+(clip.curated?' curated-video':'');
  video.muted=true;video.defaultMuted=true;video.playsInline=true;video.loop=true;video.preload='metadata';
- video.setAttribute('aria-label','Your preview');video.disablePictureInPicture=false;
- // The parent keeps swipe ownership. Native fitting letterboxes rather than
- // stretching/cropping landscape video into a portrait reel.
+ video.setAttribute('aria-label',clip.curated?'Silent film excerpt':'Your preview');video.disablePictureInPicture=false;
+ // No cropping or stretching of a source. Portrait exports use the full
+ // feed, while true landscape material is letterboxed within the reel.
  const listeners=new AbortController(),opts={signal:listeners.signal};let inView=false,pausedByUser=false,errored=false;
  const msg=m=>{if(notice){notice.textContent=m;notice.hidden=!m;}};
- const sync=()=>{mediaControl.textContent=video.paused?'Play preview':'Pause preview';sound.textContent=video.muted?'Sound off':'Sound on';sound.setAttribute('aria-label',video.muted?'Unmute preview':'Mute preview');sound.setAttribute('aria-pressed',String(!video.muted));};
- const play=()=>{if(errored||!card.isConnected||document.hidden||!inView)return;video.play().then(()=>msg('')).catch(()=>{if(activePlayback?.video===video&&!document.hidden){msg('Tap Play preview to start');sync();}});};
+ const sync=()=>{mediaControl.textContent=video.paused?(clip.curated?'Play clip':'Play preview'):(clip.curated?'Pause clip':'Pause preview');mediaControl.setAttribute('aria-label',video.paused?(clip.curated?'Play clip':'Play preview'):(clip.curated?'Pause clip':'Pause preview'));sound.textContent=video.muted?'Sound off':'Sound on';sound.setAttribute('aria-label',video.muted?'Unmute preview':'Mute preview');sound.setAttribute('aria-pressed',String(!video.muted));};
+ const play=()=>{if(errored||!card.isConnected||document.hidden||!inView)return;video.play().then(()=>msg('')).catch(()=>{if(activePlayback?.video===video&&!document.hidden){msg(clip.curated?'Tap Play clip to start.':'Tap Play preview to start');sync();}});};
+ const toggle=()=>{if(errored)return;if(video.paused){pausedByUser=false;play();}else{pausedByUser=true;video.pause();}};
  const mq=matchMedia('(prefers-reduced-motion: reduce)'),allowAuto=()=>!mq.matches&&!navigator.connection?.saveData&&!pausedByUser;
  const observe=()=>{if(inView&&!document.hidden&&allowAuto())play();else if(!inView||document.hidden||mq.matches)video.pause();};
  video.addEventListener('playing',()=>{card.dataset.playing='true';card.dataset.started='true';sync();},opts);
  video.addEventListener('pause',()=>{card.dataset.playing='false';sync();},opts);
- video.addEventListener('error',()=>{errored=true;card.dataset.playing='false';video.hidden=true;mediaControl.hidden=true;sound.hidden=true;msg('This preview cannot play in your browser.');},opts);
- mediaControl.addEventListener('click',()=>{if(video.paused){pausedByUser=false;play();}else{pausedByUser=true;video.pause();}},opts);
- sound.addEventListener('click',()=>{video.muted=!video.muted;sync();},opts);
+ video.addEventListener('loadeddata',()=>{card.dataset.started='true';},opts);
+ video.addEventListener('timeupdate',()=>{if(progress&&Number.isFinite(video.duration)&&video.duration>0)progress.style.transform='scaleX('+Math.min(1,video.currentTime/video.duration)+')';},opts);
+ video.addEventListener('error',()=>{errored=true;card.dataset.playing='false';delete card.dataset.started;card.dataset.clipError='true';video.hidden=true;video.pause();mediaControl.hidden=true;sound.hidden=true;msg('This clip could not load. Reveal for trailer availability.');},opts);
+ mediaControl.addEventListener('click',toggle,opts);
+ if(!clip.silent)sound.addEventListener('click',()=>{video.muted=!video.muted;sync();},opts);
  const io=typeof IntersectionObserver==='function'?new IntersectionObserver(([entry])=>{inView=entry.isIntersecting&&entry.intersectionRatio>=.6;observe();},{threshold:[0,.6]}):null;
  document.addEventListener('visibilitychange',observe,opts);mq.addEventListener('change',observe,opts);
  window.addEventListener('pagehide',stopPlayback,opts);
- activePlayback={id,video,cleanup:()=>{listeners.abort();io?.disconnect();delete card.dataset.playing;delete card.dataset.started;}};
- slot.append(video);video.src=clip.url;mediaControl.hidden=false;sound.hidden=false;sync();
+ activePlayback={id,video,toggle,cleanup:()=>{listeners.abort();io?.disconnect();delete card.dataset.playing;delete card.dataset.started;delete card.dataset.clipError;if(progress)progress.style.transform='scaleX(0)';}};
+ slot.append(video);video.src=clip.url;mediaControl.hidden=false;sound.hidden=!!clip.silent;sync();
  if(io)io.observe(card);else{inView=true;observe();}
 }
 
-export function attachReel(card,{onAdvance,canBack,onBack,onReveal=()=>{},onStart=()=>{},onCancel=()=>{},onIntent=()=>{}}) {
+export function attachReel(card,{onAdvance,canBack,onBack,onReveal=()=>{},onStart=()=>{},onCancel=()=>{},onIntent=()=>{},onTap=()=>{}}) {
  let locked=false,drag=null,wheel=0,wheelAt=0,boundary=null,x=0,y=0;const abort=new AbortController(),opts={signal:abort.signal};
  const stage=card.parentElement,next=stage.querySelector('.next-preview'),previous=stage.querySelector('.previous-preview'),hint=card.querySelector('.swipe-hint');
  function draw(){
@@ -94,7 +100,7 @@ export function attachReel(card,{onAdvance,canBack,onBack,onReveal=()=>{},onStar
  },opts);
  function release(e,cancel){
   if(!drag||drag.pointer!==e.pointerId)return;const d=drag;drag=null;
-  if(!d.axis){horizontal.to(0,{preset:RELEASE});vertical.to(0,{preset:RELEASE});return;}
+  if(!d.axis){horizontal.to(0,{preset:RELEASE});vertical.to(0,{preset:RELEASE});if(!cancel&&Math.max(Math.abs(e.clientX-d.x),Math.abs(e.clientY-d.y))<8)onTap();return;}
   const horizontalAxis=d.axis==='x',now=performance.now(),sample=d.samples.find(([t])=>now-t<=130&&now-t>=8);
   const velocity=sample?1000*((horizontalAxis?e.clientX:e.clientY)-sample[horizontalAxis?1:2])/Math.max(8,now-sample[0]):0;
   const span=horizontalAxis?stage.clientWidth:stage.clientHeight;

@@ -78,6 +78,25 @@ export async function getCommunitySummary(film,accounts,{signal}={}){
   return {...await readSummary(film,accounts,s,signal)};
  }catch{return {available:false,ratingAverage:null,ratingCount:null,commentCount:null,ownRating:null};}
 }
+function filmLikeOf(rows){
+ const v=one(rows),likeCount=count(v.like_count);
+ if(likeCount===null||typeof v.liked!=='boolean')throw fail();
+ return {available:true,likeCount,liked:v.liked};
+}
+export async function getFilmLikes(film,accounts,{signal}={}){
+ const s=scope(accounts),id=movieId(film);
+ if(!s||!id)return {available:false};
+ try{return filmLikeOf(await rpc(accounts,s,'movio_community_film_likes',{movie_id:id},signal));}catch{return {available:false};}
+}
+export async function setFilmLike(film,accounts,wanted,{signal}={}){
+ const s=scope(accounts),id=movieId(film);
+ if(!s||!id||typeof wanted!=='boolean')return {available:false};
+ try{
+  // Explicit opt-in is never implied by pressing Like; opted-out viewers may undo an old like.
+  if(wanted){const profile=profileOf(await rpc(accounts,s,'movio_community_me',{},signal));if(!profile.optedIn)return {available:false,needsMembership:true};if(!proof(film))return {available:false};}
+  return filmLikeOf(await rpc(accounts,s,'movio_community_film_like',{movie_id:id,film_proof:proof(film),wanted},signal));
+ }catch{return {available:false};}
+}
 const mounts=new WeakMap();
 const action=(label,name,id='',disable=false,cls='secondary',pressed)=>'<button type="button" class="'+cls+'" data-community-action="'+name+'"'+(id!==''?' data-comment-id="'+id+'"':'')+(disable?' disabled':'')+(typeof pressed==='boolean'?' aria-pressed="'+pressed+'"':'')+'>'+label+'</button>';
 const heart='<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M20.8 4.9a5.4 5.4 0 0 0-7.6 0L12 6.1l-1.2-1.2a5.4 5.4 0 0 0-7.6 7.6l1.2 1.2L12 21l7.6-7.3 1.2-1.2a5.4 5.4 0 0 0 0-7.6Z"/></svg>';

@@ -1,0 +1,7 @@
+{
+  "fixtureFilms": 500,
+  "queries": 500,
+  "indexBuildMs": 9.029341000000002,
+  "oldMedianMs": 1.3255055000000198,
+  "newMedianMs": 0.050794999999993706
+}

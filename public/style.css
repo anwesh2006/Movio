@@ -982,3 +982,62 @@ input[type=checkbox],input[type=radio]{accent-color:var(--action-gold)}
 .danger{color:var(--error-light)}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
 .wordmark .brand-mark,.wordmark .brand-mark svg{color:var(--action-ink)}
+
+/* Film reels: full portrait viewport, source aspect preserved, one media
+   element only. Controls stay above the picture with a discrete active state. */
+.blind-card.has-clip .reel-media{background:#050506}
+.blind-card.has-clip .reel-vignette{background:linear-gradient(180deg,#05050676 0%,#05050618 15%,transparent 26%,transparent 60%,#05050645 76%,#050506cf 100%),linear-gradient(90deg,transparent 69%,#05050636 100%);pointer-events:none}
+.blind-card.has-clip .reel-media .own-video{object-fit:contain;object-position:center center;background:#050506}
+.blind-card .reel-copy.playing-copy h2{font-size:clamp(22px,5.8vw,34px);line-height:1.12;font-weight:770}
+.blind-card .playing-copy .reel-kicker{font-size:9px;color:var(--gold-light);letter-spacing:.13em}
+.blind-card .playing-copy .reel-synopsis{font-size:12px;line-height:1.3}
+.blind-card.has-clip[data-started=true] .playing-copy{pointer-events:none}
+.blind-card.has-clip .playing-copy #reel-trailer{color:#e8e8e8;font-size:11px}
+.blind-card.has-clip .playing-copy .reel-links{flex-direction:row;align-items:center;flex-wrap:wrap}
+.blind-card.has-clip .reel-pill{min-height:44px;border:1px solid #ffffff47;background:#090909b5;color:#fff;text-shadow:none}
+.blind-card .reel-actions{gap:6px;right:10px;z-index:5}
+.blind-card .reel-action{
+ min-width:58px;width:58px;min-height:54px;display:grid;place-content:center;justify-items:center;gap:3px;
+ padding:3px 1px;background:#111112ba;border:1px solid #ffffff25;border-radius:18px;color:#fff;box-shadow:inset 0 1px 0 #ffffff0d
+}
+.blind-card .reel-action>span:last-child{font-size:10px;max-width:55px;line-height:1.1;white-space:normal;text-align:center;font-weight:680}
+.blind-card .reel-action svg{filter:drop-shadow(0 1px 2px #0007)}
+.blind-card.has-clip .reel-action{background:#080809a8;border-color:#ffffff2b}
+.blind-card .reel-like svg{color:#fff}
+.blind-card .reel-like[aria-pressed=true]{background:#351c1ad9;color:var(--like-light);border-color:var(--like-border)}
+.blind-card .reel-like[aria-pressed=true] svg{fill:var(--like-light);color:var(--like-light)}
+.blind-card .reel-action[data-action=reel-save][aria-pressed=true]{background:var(--saved-surface);color:var(--saved-light);border-color:var(--saved-border)}
+.blind-card .reel-action[data-action=reel-save][aria-pressed=true] svg{fill:var(--saved-light);color:var(--saved-light)}
+.blind-card .reel-action[data-action=reel-comments] svg{color:var(--community-blue)}
+.blind-card .reel-action[data-action=reel-rating] svg{color:var(--gold-light)}
+.blind-card .reel-action[data-action=reel-share][aria-disabled=true]{opacity:.55}
+.blind-card .reel-action:disabled{opacity:.5}
+.blind-card .reveal-action{background:var(--primary-fill);color:#1a1308;border-color:#fce2a7a0;box-shadow:inset 0 1px 0 #fff5,0 5px 17px #0008}
+.blind-card .reveal-action svg{filter:none;color:#1a1308}.blind-card .reveal-action span{color:#1a1308}
+.blind-card .reel-copy{right:82px}
+.blind-card .reel-tail{font-size:9px}
+.reel-progress{position:absolute;z-index:6;left:16px;right:16px;bottom:6px;height:2px;background:#ffffff29;border-radius:4px;overflow:hidden;pointer-events:none}
+.reel-progress i{display:block;width:100%;height:100%;background:#f3c96e;transform:scaleX(0);transform-origin:left center}
+.blind-card[data-clip-error=true] .reel-progress{display:none}
+.clip-attribution{margin:16px 0}
+.clip-attribution .section-head h3{margin:0}
+.clip-attribution .section-head .muted{font-size:12px}
+.clip-attribution .footnote a{color:var(--gold-light)}
+@media(max-width:849px){
+ .blind-card .reel-actions{bottom:calc(var(--nav-h) + 48px + env(safe-area-inset-bottom))}
+ .blind-card .reel-copy{bottom:calc(var(--nav-h) + 55px + env(safe-area-inset-bottom))}
+ .blind-card .reel-tail{bottom:calc(var(--nav-h) + 29px + env(safe-area-inset-bottom))}
+ .blind-card .reel-progress{bottom:calc(var(--nav-h) + 19px + env(safe-area-inset-bottom))}
+}
+@media(max-height:760px){
+ .blind-card .reel-actions{gap:4px;right:9px}
+ .blind-card .reel-action{min-height:44px;width:54px;min-width:54px;border-radius:15px}
+ .blind-card .reel-action svg{width:20px;height:20px}
+ .blind-card .reel-action>span:last-child{font-size:9px}
+ .blind-card.has-clip .reel-copy.playing-copy h2{font-size:22px}
+ .blind-card .reel-copy{right:73px}
+}
+@media(max-height:600px) and (orientation:landscape){
+ .blind-card .reel-actions{display:grid;grid-template-columns:repeat(2,54px);gap:4px;bottom:92px}
+ .blind-card .reel-copy{right:136px;bottom:95px}
+}

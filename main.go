@@ -34,13 +34,16 @@ const tmdbBase = "https://api.themoviedb.org/3/"
 
 var imgPath = regexp.MustCompile(`(?i)^/[a-z0-9_.-]+\.(jpg|jpeg|png|webp)$`)
 var launchAsset = regexp.MustCompile(`^/launch-[a-f0-9]{16}\.mjs$`)
+var reelAsset = regexp.MustCompile(`^/reel-clips/[a-z0-9][a-z0-9-]{0,79}\.(mp4|webm)$`)
 var trailerKey = regexp.MustCompile(`^[A-Za-z0-9_-]{11}$`)
 var staticTypes = map[string]string{
-	"/social.mjs":  "application/javascript; charset=utf-8",
-	"/social.css":  "text/css; charset=utf-8",
-	"/home.mjs":    "application/javascript; charset=utf-8",
-	"/reel.mjs":    "application/javascript; charset=utf-8",
-	"/avatars.mjs": "application/javascript; charset=utf-8", "/account.mjs": "application/javascript; charset=utf-8", "/auth-client.mjs": "application/javascript; charset=utf-8",
+	"/search-fast.mjs": "application/javascript; charset=utf-8",
+	"/social.mjs":      "application/javascript; charset=utf-8",
+	"/social.css":      "text/css; charset=utf-8",
+	"/home.mjs":        "application/javascript; charset=utf-8",
+	"/reel.mjs":        "application/javascript; charset=utf-8",
+	"/reel-clips.mjs":  "application/javascript; charset=utf-8",
+	"/avatars.mjs":     "application/javascript; charset=utf-8", "/account.mjs": "application/javascript; charset=utf-8", "/auth-client.mjs": "application/javascript; charset=utf-8",
 	"/index.html": "text/html; charset=utf-8", "/app.mjs": "application/javascript; charset=utf-8",
 	"/motion.mjs": "application/javascript; charset=utf-8", "/catalog.mjs": "application/javascript; charset=utf-8",
 	"/remote-catalog.mjs": "application/javascript; charset=utf-8", "/engine.mjs": "application/javascript; charset=utf-8", "/importer.mjs": "application/javascript; charset=utf-8",
@@ -586,6 +589,13 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	mime, ok := staticTypes[path]
 	if !ok && launchAsset.MatchString(path) {
 		mime, ok = "application/javascript; charset=utf-8", true
+	}
+	if !ok && reelAsset.MatchString(path) {
+		mime = "video/mp4"
+		if strings.HasSuffix(path, ".webm") {
+			mime = "video/webm"
+		}
+		ok = true
 	}
 	if !ok {
 		problem(w, 404, "Not found")

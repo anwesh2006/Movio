@@ -15,7 +15,7 @@ const save=async(rev,d)=>val('select public.movio_save_library($1::bigint,$2::js
 const read=async()=>rows('select * from public.movio_read_library()');
 const count=async(t)=>Number(await val('select count(*) from public.'+t));
 const complete=initialState();
-complete.profile={name:'Test A',region:'IN',avatar:'fixture-avatar',avatarUrl:'https://example.invalid/avatar',genres:['Drama','Mystery','Drama'],traits:['clever'],languages:['en','hi'],avoid:['Horror'],favorites:['seed-film','tmdb-101'],futureProfileField:{nested:true}};
+complete.profile={name:'Test A',region:'IN',avatar:'moon',avatarUrl:'https://example.invalid/avatar',genres:['Drama','Mystery','Drama'],traits:['clever'],languages:['en','hi'],avoid:['Horror'],favorites:['seed-film','tmdb-101'],futureProfileField:{nested:true}};
 const when='2026-12-26T09:10:11.345Z';
 updateLibrary(complete,'seed-film',{watchlist:true,rating:4.5,watchDates:['2026-10-12','2026-09-01','2026-10-12'],review:'Private fictional test note',futureLibraryField:['retained']},when);
 updateLibrary(complete,'tmdb-101',{watched:true,hidden:true,review:'No dated viewing yet'},when);
@@ -44,7 +44,7 @@ try {
  assert.deepEqual(await read(),[{revision:2,document:complete}]);
  assert.equal(await count('movio_profiles'),1);
  assert.equal(await val('select display_name from public.movio_profiles'),'Test A');
- assert.equal(await val('select region from public.movio_profiles'),'IN');assert.equal(await val('select avatar from public.movio_profiles'),'fixture-avatar');
+ assert.equal(await val('select region from public.movio_profiles'),'IN');assert.equal(await val('select avatar from public.movio_profiles'),'moon');
  assert.equal(await count('movio_recommendation_preferences'),7);
  assert.equal(await count('movio_favorites'),2);
  assert.equal(await count('movio_movie_state'),3);

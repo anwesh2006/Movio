@@ -1,0 +1,149 @@
+{
+  "fixture_provider_delay_ms": 120,
+  "before": {
+    "browser": {
+      "known_title": {
+        "median_ms": 476.25,
+        "samples_ms": [
+          481.4,
+          501.8,
+          470,
+          471.1,
+          456.4,
+          501.1
+        ]
+      },
+      "cold_provider_only": {
+        "median_ms": 460.1,
+        "samples_ms": [
+          462.3,
+          453.8,
+          457.9,
+          583.2,
+          456.8,
+          477.1
+        ]
+      },
+      "repeat_same_title": {
+        "median_ms": 342.25,
+        "samples_ms": [
+          437.5,
+          339.7,
+          342.6,
+          332.3,
+          341.9,
+          401.4
+        ]
+      },
+      "search_http_requests": 18,
+      "artwork_requests": 6
+    },
+    "backend": {
+      "cold_http": {
+        "median_ms": 122.87,
+        "samples_ms": [
+          132.36,
+          122.15,
+          122.66,
+          123.09,
+          121.79,
+          123.47
+        ]
+      },
+      "repeat_http": {
+        "median_ms": 1.1,
+        "samples_ms": [
+          1.04,
+          1.13,
+          1.07,
+          1.78,
+          0.67,
+          1.36
+        ]
+      },
+      "cancel_to_return": {
+        "median_ms": 122.39,
+        "samples_ms": [
+          250.73,
+          138.36,
+          122.39,
+          121.37,
+          121.12
+        ]
+      }
+    }
+  },
+  "after": {
+    "browser": {
+      "known_title": {
+        "median_ms": 6.8,
+        "samples_ms": [
+          11.7,
+          6.3,
+          2.7,
+          10.1,
+          7.3,
+          5.8
+        ]
+      },
+      "cold_provider_only": {
+        "median_ms": 290.6,
+        "samples_ms": [
+          228.1,
+          292.5,
+          288.7,
+          297.1,
+          306,
+          280.7
+        ]
+      },
+      "repeat_same_title": {
+        "median_ms": 3.8,
+        "samples_ms": [
+          2.8,
+          3,
+          15.2,
+          4.6,
+          12.9,
+          2
+        ]
+      },
+      "search_http_requests": 12,
+      "artwork_requests": 6
+    },
+    "backend": {
+      "cold_http": {
+        "median_ms": 123.63,
+        "samples_ms": [
+          128.78,
+          122.18,
+          122.5,
+          124.77,
+          130.5,
+          122.05
+        ]
+      },
+      "repeat_http": {
+        "median_ms": 128.54,
+        "samples_ms": [
+          124.01,
+          126.85,
+          122.5,
+          199.23,
+          158.09,
+          130.23
+        ]
+      },
+      "cancel_to_return": {
+        "median_ms": 0.21,
+        "samples_ms": [
+          0.26,
+          0.21,
+          1.35,
+          0.14,
+          0.08
+        ]
+      }
+    }
+  }
+}

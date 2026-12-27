@@ -58,8 +58,8 @@ func TestCatalogPaginationValidationAndPrivacy(t *testing.T) {
 			t.Fatalf("%s -> %d", p, code)
 		}
 	}
-	if n.Load() != 2 {
-		t.Fatal("wanted 2 provider calls, got", n.Load())
+	if n.Load() != 3 {
+		t.Fatal("wanted 3 calls (one cached discovery and two uncached title searches), got", n.Load())
 	}
 	without := newApp(settings{})
 	for _, p := range []string{"/api/catalog?mode=discover", "/api/cast-imdb?person=3101"} {

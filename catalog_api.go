@@ -17,8 +17,8 @@ import (
 	"unicode/utf8"
 )
 
-// All data caches are private, bounded, process-local and keyed only by
-// movie/provider IDs or sanitized queries. No viewer's diary is sent to TMDB.
+// Public provider metadata and structured discovery pages use bounded process-local caches.
+// Free-form title queries are never retained or shared by the Go server. No viewer's diary is sent to TMDB.
 type cacheEntry[T any] struct {
 	v  T
 	at time.Time
@@ -101,16 +101,17 @@ func (m *memo[T]) load(ctx context.Context, k string, fn func(context.Context) (
 }
 
 type remoteStore struct {
-	raw       *memo[*upstreamMovie]
-	pages     *memo[catalogPage]
-	summaries *memo[searchFilm]
-	movies    *memo[movieRecord]
-	imdb      *memo[string]
+	raw         *memo[*upstreamMovie]
+	pages       *memo[catalogPage]
+	summaries   *memo[searchFilm]
+	movies      *memo[movieRecord]
+	imdb        *memo[string]
+	searchSlots chan struct{}
 }
 
 func newRemoteStore() remoteStore {
 	return remoteStore{
-		raw: newMemo[*upstreamMovie](80, 15*time.Minute), pages: newMemo[catalogPage](96, 5*time.Minute), summaries: newMemo[searchFilm](1000, time.Hour), movies: newMemo[movieRecord](350, 15*time.Minute), imdb: newMemo[string](750, 24*time.Hour),
+		raw: newMemo[*upstreamMovie](80, 15*time.Minute), pages: newMemo[catalogPage](96, 5*time.Minute), summaries: newMemo[searchFilm](1000, time.Hour), movies: newMemo[movieRecord](350, 15*time.Minute), imdb: newMemo[string](750, 24*time.Hour), searchSlots: make(chan struct{}, 16),
 	}
 }
 
@@ -324,7 +325,7 @@ func (a *app) catalog(ctx context.Context, peer string, q url.Values) (catalogPa
 		}
 	}
 	key := path + "?" + params.Encode()
-	rows, err := a.remote.pages.load(ctx, key, func(ctx context.Context) (catalogPage, error) {
+	loadPage := func(ctx context.Context) (catalogPage, error) {
 		if !a.limit(peer, "catalog", 35) {
 			return zero, errLimited
 		}
@@ -351,7 +352,27 @@ func (a *app) catalog(ctx context.Context, peer string, q url.Values) (catalogPa
 			out.Films = append(out.Films, row)
 		}
 		return out, nil
-	})
+	}
+	var rows catalogPage
+	var err error
+	if mode == "search" {
+		// Query text may include something sensitive despite the title-only UX.
+		// Do not memoize, singleflight-share or keep doing abandoned title search
+		// work. Bound concurrency while allowing the client to cancel upstream.
+		select {
+		case <-ctx.Done():
+			return zero, 502
+		case a.remote.searchSlots <- struct{}{}:
+			defer func() { <-a.remote.searchSlots }()
+		default:
+			return zero, 429
+		}
+		work, cancel := context.WithTimeout(ctx, 8*time.Second)
+		defer cancel()
+		rows, err = loadPage(work)
+	} else {
+		rows, err = a.remote.pages.load(ctx, key, loadPage)
+	}
 	if err != nil {
 		return zero, failureStatus(err)
 	}
