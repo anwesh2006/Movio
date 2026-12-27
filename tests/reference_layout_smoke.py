@@ -43,7 +43,7 @@ try:
    page.get_by_role("button",name="Edit filters").click();page.locator("#mood").fill("atmospheric slow-burn sci-fi under two hours")
    page.get_by_role("button",name="Find movies").click()
    expect(page.locator("#swipe-card #reel-trailer")).to_contain_text("available after reveal")
-   expect(page.locator("#swipe-card img")).to_be_visible()
+   expect(page.locator("#swipe-card .blind-fallback")).to_be_visible();assert page.locator("#swipe-card img").count()==0
    page.evaluate("window.scrollTo(0,0)");no_overflow()
    deck=page.locator("#swipe-card")
    bounds=deck.bounding_box();app_width=page.locator('.app').bounding_box()['width']

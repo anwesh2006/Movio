@@ -50,7 +50,8 @@ try:
    card=pg.locator('#swipe-card');expect(card).to_be_visible()
    expect(card.locator('#reel-trailer')).to_contain_text('available after reveal')
    assert card.locator('.title-button,.cast-card,.film-score,img[alt]:not([alt=""])').count()==0
-   assert card.locator('.blind-art .art-initial').count()==0
+   assert card.locator('.blind-art .art-initial,.blind-art img').count()==0
+   expect(card.locator('.blind-fallback')).to_be_visible()
    assert not any(f['title'] in pg.locator('main').inner_text() for f in films)
    assert not pg.locator('iframe,video').count()
    expect(card.get_by_role('button',name='Reveal film details')).to_be_visible()

@@ -32,8 +32,8 @@ export function installPressFeedback(root=document){
  }
  root.addEventListener('pointerdown',e=>{
   if(!e.isPrimary||e.button!==0)return;
-  const el=e.target.closest('button:not(:disabled)');
-  if(el){down={el,id:e.pointerId};run(el,.973);}
+  const el=e.target.closest('button:not(:disabled),a.primary,a.secondary');
+  if(el&&!reducedMotion()&&!el.closest('.home-carousel')){down={el,id:e.pointerId};run(el,.96);}
  });
  const release=e=>{if(down&&down.id===e.pointerId){run(down.el,1);down=null;}};
  root.addEventListener('pointerup',release);root.addEventListener('pointercancel',release);
@@ -41,16 +41,14 @@ export function installPressFeedback(root=document){
 }
 export function enterView(main){
  if(reducedMotion())return;
- const blocks=[...main.children].filter(el=>el.offsetHeight>0).slice(0,5);
- blocks.forEach((el,i)=>{
-  el.style.transform='translateY(12px)';el.style.opacity='.76';
-  setTimeout(()=>{if(!el.isConnected)return;
-   spring(0,1,{preset:CARD,precision:.01,update:t=>{el.style.transform='translateY('+12*(1-t)+'px)';el.style.opacity=String(Math.max(0,Math.min(1,.76+.24*t)));},
-    done:()=>{el.style.transform='';el.style.opacity='';}});
-  },i*38);
+ // The Web Animations API gives the browser one composited opacity/transform
+ // animation per leading block. Avoid JS frame loops, filters and width changes.
+ const blocks=[...main.children].filter(el=>el.getBoundingClientRect().top<innerHeight).slice(0,3);
+ blocks.forEach((el,i)=>{if(typeof el.animate!=='function')return;
+  el.animate([{transform:'translateY(8px)',opacity:.84},{transform:'translateY(0)',opacity:1}],{
+   duration:200,delay:i*24,easing:'cubic-bezier(.2,.75,.3,1)',fill:'none'});
  });
 }
-
 // Gesture springs preserve velocity when the target changes. A heavier follower
 // during drag and a slightly underdamped release make short flicks different
 // from slow pulls without ever queuing transitions or blocking navigation.

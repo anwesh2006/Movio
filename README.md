@@ -2,7 +2,7 @@
 
 A contextual movie discovery and recommendation engine: learn someone's taste from ratings and favorite films, then use the current mood to pick an eligible shortlist.
 
-**Status:** web-first, private personal preview. The native Android pilot is historical. See [web direction](docs/WEB_FIRST.md) and [catalog behavior](docs/CATALOG.md).
+**Status:** web-first, noncommercial public pilot at the owner-approved getmovio.vercel.app alias; generated deployment URLs remain protected. The native Android pilot is historical. See [web direction](docs/WEB_FIRST.md) and [catalog behavior](docs/CATALOG.md).
 
 ## Run the app
 
@@ -12,7 +12,7 @@ Requirements: **Go 1.27.5+** for the HTTP server; **Node.js 22+** only for the f
 go run .
 ```
 
-Open http://127.0.0.1:4173/. For a standalone executable, run `go build -trimpath -o movio .` (Windows: `movio.exe`). The Go server embeds the exact reviewed frontend; no Node runtime is needed on the server. `npm run build` still exports the offline `dist/` static build for private web previews.
+Open http://127.0.0.1:4173/. For a standalone executable, run `go build -trimpath -o movio .` (Windows: `movio.exe`). The Go server embeds the exact reviewed frontend; no Node runtime is needed on the server. After editing frontend modules, run `npm ci && npm run build` to regenerate the content-hashed launch bundle and export `dist/`. The checked-in launcher reduces the initial module request chain without replacing modular source.
 
 Open Tune and try "atmospheric slow-burn sci-fi under two hours", swipe up or pass a recommendation, undo, select Interested and save it to your watchlist. Search for a familiar film, mark it watched and give it a rating to change your recommendations. My Movies and the Taste Profile use your own saved data only. Import your own Letterboxd ZIP/CSV or the synthetic export in `tests/fixtures/` to preview, choose matches, confirm and undo.
 
@@ -36,6 +36,7 @@ Never commit a token or send it in a chat. In movie details, **Check trailer & a
 ```bash
 npm test
 go test -race ./...
+npm ci
 npm run build
 # optional local browser test: python -m pip install playwright; python -m playwright install chromium
 python tests/browser_smoke.py
@@ -90,14 +91,12 @@ An authorized request resolves curated or provider-validated TMDB IDs. Dynamic d
 details for fifteen minutes. There is a per-peer budget, overall request
 budget, max five simultaneous provider requests and a seven-second upstream
 timeout. The server trusts the socket peer, not supplied forwarding headers.
-Metadata response bodies are bounded to 2 MiB. API responses are private,
-no-store; the token is never returned or logged.
+Metadata response bodies are bounded to 2 MiB. Account configuration, search, filtered discovery and movie-detail responses are no-store; only the generic first page of popular films is briefly cached for startup speed. The token is never returned or logged.
 
 The allowlist is generated from the single frontend catalog. After changing
 `public/catalog.mjs`, run `npm run catalog:sync`; builds check drift. The
 Go backend replaces the Node HTTP server completely; JavaScript remains only
-for the browser UI and frontend/test tooling. Do not publish the private
-metadata-enabled preview. Native Android development has been paused.
+for the browser UI and frontend/test tooling. Keep generated preview URLs protected. The owner may designate a single noncommercial public alias after verifying attribution, rate bounds and private account isolation. Native Android development has been paused.
 
 
 #### Personal Vercel Hobby preview
@@ -112,11 +111,10 @@ environment. This explicit opt-in works only when Vercel's runtime identifies
 itself as `VERCEL=1` and `VERCEL_ENV=preview`. It relies on Vercel's verified
 project-level owner access gate, avoiding a second login. A production
 runtime, other host or missing opt-in still requires a strong app-level
-preview password or loopback-only development. Never make a deployment
-public while metadata credentials remain configured. Secrets should be
+preview password or loopback-only development. The owner has explicitly authorized a narrowly scoped Deployment Protection Exception for `getmovio.vercel.app`; the project-wide Vercel Authentication setting remains enabled for generated preview URLs. Do not disable protection for all deployments. This public pilot is noncommercial and uses TMDB attribution in About/Credits. Supabase authentication and row-level security still control account records. Secrets should be
 sensitive server-side environment variables, never source files. Verify the
-signed-out protections on every new deployment, including direct API paths,
-then test real artwork from your signed-in personal account. The in-memory
+signed-out protections on every generated preview, including direct API paths,
+then verify the intended public alias separately. The in-memory
 limits/cache are per function process/instance, not a cross-instance quota.
 
 TMDB approved compact SVG is stored unmodified in `public/tmdb-attribution.svg`, from the provider's official [Logos & Attribution](https://www.themoviedb.org/about/logos-attribution) page; used in About/Credits only when metadata is enabled.

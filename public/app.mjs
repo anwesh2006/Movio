@@ -153,8 +153,8 @@ function patchArt(el){
  if(!url){
   if(old)old.remove();el.dataset.artState=entry?.status==='loading'||entry?.status==='queued'?'loading':'unavailable';if(el.dataset.artState==='loading'){const cap=el.parentElement?.querySelector('.art-caption');if(cap)cap.textContent='Loading artwork…';}else setArtCaption(el,false);return;
  }
- if(old?.getAttribute('src')===url)return;
- if(old)old.remove();const img=document.createElement('img');img.alt='';img.decoding='async';img.draggable=false;if('fetchPriority' in img)img.fetchPriority=el.closest('#swipe-card,#detail-media,.home-poster[data-current=true]')?'high':'low';img.className='film-artwork'+(!isDeck&&!isPoster&&!backdrop?' poster-as-backdrop':isDeck&&!poster?' backdrop-as-poster':'');
+ if(old?.getAttribute('src')===url){if(el.closest('#swipe-card,#detail-media,.home-poster[data-current=true]')){old.loading='eager';if('fetchPriority' in old)old.fetchPriority='high';}return;}
+ if(old)old.remove();const img=document.createElement('img');img.alt='';img.decoding='async';img.draggable=false;const high=!!el.closest('#swipe-card,#detail-media,.home-poster[data-current=true]');img.loading=high?'eager':'lazy';if('fetchPriority' in img)img.fetchPriority=high?'high':'low';img.className='film-artwork'+(!isDeck&&!isPoster&&!backdrop?' poster-as-backdrop':isDeck&&!poster?' backdrop-as-poster':'');
  el.dataset.artState='loading';
  img.addEventListener('load',()=>{if(!el.contains(img))return;el.dataset.artState='loaded';setArtCaption(el,true);},{once:true});
  img.addEventListener('error',()=>{if(el.contains(img)){img.remove();el.dataset.artState='unavailable';setArtCaption(el,false);}},{once:true});
@@ -240,7 +240,7 @@ function homePage(){
  '<section class="home-featured"><div class="home-section-line"><div><p class="micro">'+(homeCategory==='New'?'LATEST IN THIS SELECTION':'EXPLORE THE CATALOG')+'</p><h2>'+ (homeCategory==='Popular'?'Featured films':homeCategory==='New'?'Recent releases':esc(homeCategory+' films'))+'</h2></div>'+btn(homeExpanded?'Show less':'See all ›','home-expand','home-more','','aria-expanded="'+homeExpanded+'"')+'</div><div class="home-shelf'+(homeExpanded?' expanded':'')+'">'+featured.slice(0,homeExpanded?36:12).map(f=>'<button class="home-shelf-card" type="button" data-action="details" data-id="'+esc(f.id)+'">'+poster(f)+'<strong>'+esc(f.title)+'</strong><small>'+esc(f.year||'')+(f.genres[0]?' · '+esc(f.genres[0]):'')+'</small></button>').join('')+'</div><p class="footnote home-catalog-status">'+esc(g.error||(!config?'Offline selection':g.pending?'Loading live catalog…':'Movie metadata via TMDB'))+'</p>'+(config&&g.more&&!g.pending?btn(g.error?'Retry catalog':'Load more movies','home-more','secondary full'):'')+'</section>'+
  '<section class="home-genres"><div class="home-section-line"><div><p class="micro">BROWSE</p><h2>Explore by genre</h2></div></div><div class="genre-grid">'+HOME_CATEGORIES.filter(c=>!['Popular','New'].includes(c)).map((c,i)=>btn('<span class="genre-mark">'+icon(['film','star','discover','play'][i%4],22)+'</span><strong>'+esc(c)+'</strong>','home-genre','genre-tile theme-'+(i%4),c)).join('')+'</div></section>';
  if(heroFilms.length){
-  const stage=$('#home-carousel');homeCarousel=attachHomeCarousel(stage,{selected:heroFilms.findIndex(f=>f.id===homeSelectedId),onOpen(i){openDetails(heroFilms[i].id);},onSelect(i){homeSelectedId=heroFilms[i].id;homeHeroActions();if(config)void loadProvider(homeSelectedId,{auto:true});}});
+  const stage=$('#home-carousel');homeCarousel=attachHomeCarousel(stage,{selected:heroFilms.findIndex(f=>f.id===homeSelectedId),onOpen(i){openDetails(heroFilms[i].id);},onSelect(i){homeSelectedId=heroFilms[i].id;homeHeroActions();const art=stage.querySelector('.home-poster[data-current=true] [data-art-id]');if(art){patchArt(art);if(config)requestArt(art);}if(config)void loadProvider(homeSelectedId,{auto:true});}});
   homeHeroActions();if(config&&(!g.pending||g.page))void loadProvider(homeSelectedId,{auto:true});
  }
 }
@@ -307,8 +307,8 @@ function refreshReelTrailer(id){
  const msg=key?'Official trailer available after reveal.':config?(providerInFlight(id)?'Checking official trailer…':'No verified trailer available.'):'Offline · no trailer playback.';
  if(host.textContent!==msg)host.textContent=msg;
 }
-function blindArt(f){
- return '<div class="artwork-stage blind-art" aria-hidden="true" data-art-id="'+esc(f.id)+'" data-art-kind="blind" data-art-state="idle"><div class="blind-fallback"><i></i><span></span></div></div>';
+function blindArt(){
+ return '<div class="artwork-stage blind-art" aria-hidden="true"><div class="blind-fallback"><i></i><span></span></div></div>';
 }
 function discover(){
  if(config)resetBrowseIfNeeded();const pool=livePool();let deck=rankedDeck(intent,state,session,pool);
@@ -334,7 +334,7 @@ function discover(){
  btn(icon('star',23)+'<span id="reel-community-score">Rate</span>','reel-rating','reel-action',f.id,'aria-label="Open community rating"')+
  btn(icon('right',23)+'<span>Reveal</span>','interested','reel-action reveal-action',f.id,'aria-label="Reveal film details"')+
  btn('<span class="next-chevron" aria-hidden="true">↓</span><span>Next</span>','pass','reel-action',f.id,'aria-label="Pass"');
- const labels='<div class="reel-copy blind-copy"><div class="reel-kicker"><i></i> SPOILER-FREE DISCOVERY</div><h2>'+ (hasClip?'A preview awaits.':'What’s the movie?')+'</h2><p class="reel-synopsis">'+(hasClip?'Your authorized local clip.':'Artwork obscured until you reveal.')+'</p><div class="reel-links"><span id="reel-trailer" aria-live="polite"></span><button type="button" data-reel-play class="reel-pill" hidden>Play preview</button><button type="button" data-reel-sound class="reel-pill" hidden>Sound off</button></div><small class="player-notice" hidden></small></div>';
+ const labels='<div class="reel-copy blind-copy"><div class="reel-kicker"><i></i> SPOILER-FREE DISCOVERY</div><h2>'+ (hasClip?'A preview awaits.':'What’s the movie?')+'</h2><p class="reel-synopsis">'+(hasClip?'Your authorized local clip.':'No inline clip. Reveal for trailer availability.')+'</p><div class="reel-links"><span id="reel-trailer" aria-live="polite"></span><button type="button" data-reel-play class="reel-pill" hidden>Play preview</button><button type="button" data-reel-sound class="reel-pill" hidden>Sound off</button></div><small class="player-notice" hidden></small></div>';
  main.innerHTML='<div class="reel-layout blind-layout"><div class="swipe-stack reel-stage">'+nextLayer+'<article id="swipe-card" class="movie-card reel-card blind-card" tabindex="0" aria-label="Hidden movie recommendation. Swipe up for the next film, down for the previous film, or right to reveal."><div class="hero reel-media">'+blindArt(f)+blindLayer+'</div><div class="reel-vignette" aria-hidden="true"></div><span class="swipe-hint" aria-hidden="true"></span>'+labels+'<div class="reel-actions">'+rail+'</div><div class="reel-tail"><span class="tail-line"></span><span>↑ NEXT · → REVEAL</span><span class="tail-line"></span></div></article></div><aside class="desktop-context"><p class="micro">MOVIO / DISCOVERY</p><h2>The screening room.</h2><p class="desk-hint">Discover a film without seeing its title first.</p><div class="desk-rule"></div><p class="micro">HOW IT WORKS</p><p class="reason">Swipe up for another film, down to go back, and right to reveal its identity. Only authorized local clips play here; official trailers open from movie details.</p>'+btn('Tune your feed '+icon('filter',16),'filters','secondary desk-tune')+'<p class="footnote" id="catalog-status"></p></aside></div>';patchCatalogStatus();
  const card=$('#swipe-card');
  reel=attachReel(card,{canBack:()=>!!lastSwipe,onStart:stopPlayback,onAdvance:()=>finishChoice('pass',f.id),onBack:undoChoice,onReveal:()=>finishChoice('interested',f.id)});
@@ -521,7 +521,7 @@ async function loadProvider(id,{auto=false}={}){
 }
 function act(action,id){
  switch(action){
- case 'home-category':case 'home-genre':if(HOME_CATEGORIES.includes(id)){homeCategory=id;homeSelectedId=null;homeExpanded=false;render({scroll:action==='home-genre'});}return;
+ case 'home-category':case 'home-genre':if(HOME_CATEGORIES.includes(id)){homeCategory=id;homeSelectedId=null;homeExpanded=false;render({scroll:action==='home-genre',enter:true});}return;
  case 'home-more':void loadHome(true);return;
  case 'home-expand':homeExpanded=!homeExpanded;render();return;
  case 'home-save':if(byId(id)){updateFilm(id,{watchlist:!state.library[id]?.watchlist});homeHeroActions();showToast(state.library[id].watchlist?'Saved to watchlist.':'Removed from watchlist.');}return;

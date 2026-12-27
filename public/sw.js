@@ -1,5 +1,5 @@
-const CACHE='movio-shell-bcad95768c5f4afe';
-const SHELL=['./','./index.html','./launch-bcad95768c5f4afe.mjs','./motion.mjs','./reel.mjs','./home.mjs','./social.mjs','./social.css','./account.mjs','./avatars.mjs','./remote-catalog.mjs','./style.css','./catalog.mjs','./engine.mjs','./importer.mjs','./manifest.webmanifest','./icon.svg','./tmdb-attribution.svg'];
+const CACHE='movio-shell-837586d0880f183c';
+const SHELL=['./','./index.html','./launch-837586d0880f183c.mjs','./motion.mjs','./reel.mjs','./home.mjs','./social.mjs','./social.css','./account.mjs','./avatars.mjs','./remote-catalog.mjs','./style.css','./catalog.mjs','./engine.mjs','./importer.mjs','./manifest.webmanifest','./icon.svg','./tmdb-attribution.svg'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('movio-shell-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{

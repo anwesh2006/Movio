@@ -40,8 +40,8 @@ try:
    return moving,opacity
   page.route("**/api/catalog?*",lambda r:r.fulfill(json={"page":1,"totalPages":1,"hasMore":False,"films":[]}))
   page.goto(url);page.get_by_role("navigation").get_by_role("button",name="Discover",exact=True).click()
-  expect(page.locator("#swipe-card [data-art-state=loaded]")).to_be_visible()
-  expect(page.locator("#swipe-card img")).to_be_visible()
+  expect(page.locator("#swipe-card .blind-fallback")).to_be_visible()
+  assert page.locator("#swipe-card img").count()==0
   assert page.locator("#swipe-card .film-score").count()==0
   assert page.locator("#swipe-card .hero").evaluate("e=>e.clientHeight/e.clientWidth")>1.35
   assert page.locator(".reel-actions").is_visible()

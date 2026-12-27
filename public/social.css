@@ -15,8 +15,8 @@
 .community-tab.selected{border-color:#bbb;background:#202020;color:#fff}
 .community-state,.community-subsection,.community-identity{border:1px solid #333;border-radius:14px;background:#101010;padding:14px;display:grid;gap:12px;min-width:0}
 .community-state p,.community-subsection p{overflow-wrap:anywhere}
-.community-notice{background:#202b26;border:1px solid #456750;color:#f5fff9;padding:10px 12px;border-radius:10px;overflow-wrap:anywhere;font-size:.9rem}
-.community-notice.error{background:#2c2020;border-color:#8b5757;color:#ffe5e5}
+.community-notice{background:#282828;border:1px solid #5e5e5e;color:#fcfcfc;padding:10px 12px;border-radius:10px;overflow-wrap:anywhere;font-size:.9rem}
+.community-notice.error{background:#232323;border-color:#626262;color:#ebebeb}
 .community-member{display:flex;align-items:center;gap:10px;padding:10px;border:1px solid #353535;border-radius:12px;flex-wrap:wrap;min-width:0}
 .community-member>svg,.community-author>svg{width:36px;height:36px;flex:none}
 .community-member>div:nth-child(2),.community-author>div{flex:1;min-width:0;overflow-wrap:anywhere}
@@ -51,8 +51,27 @@
 .community-thread{padding-left:12px;border-left:2px solid #383838;display:grid;gap:8px;min-width:0}
 .community-thread .community-comment{padding-top:12px}
 .community-like{padding:5px 10px;border:1px solid #4b4b4b;background:#181818;border-radius:9px;color:#ddd;min-width:64px;font-size:.82rem}
-.community-like.selected{border-color:#c3e7d0;color:#cef5da;background:#213229}
+.community-like.selected{border-color:#dedede;color:#ebebeb;background:#2e2e2e}
 .community-compose,.community-report{border:1px solid #333;background:#161616;border-radius:12px;padding:10px}
 .community-compose .community-actions{justify-content:space-between}
 .community-report .community-actions{justify-content:flex-start}
 @media(max-width:370px){.community-panel{gap:12px;padding-top:10px}.community-state,.community-subsection,.community-identity{padding:10px}.community-member-actions{width:100%;margin-left:0;justify-content:flex-start}.community-thread{padding-left:7px}.community-av-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.community-tab{padding:8px 5px}}
+
+/* The public discussion shares the same neutral cinema surfaces. No separate
+   colors or public-identity semantics are introduced by the visual layer. */
+.community-panel{gap:16px}
+.community-summary{gap:8px}
+.community-stat,.community-state,.community-subsection,.community-identity,.community-audience,.community-member,.community-compose,.community-report{background:#101011;border:1px solid #ffffff20;box-shadow:inset 0 1px 0 #ffffff08;border-radius:14px}
+.community-tabs{gap:8px;border-color:#ffffff1c}
+.community-tab{background:#151516;border-color:#ffffff1d;color:#bdbdbd;min-height:44px;font-weight:650}
+.community-tab.selected{background:#282829;border-color:#ffffff65;color:#fff;font-weight:750}
+.community-notice,.community-notice.error{background:#202021;border-color:#ffffff3f;color:#f1f1f1}
+.community-av{background:#151516;border-color:#ffffff20}
+.community-av:has(input:checked){background:#262627;border-color:#ffffff8a}
+.community-like.selected{background:#29292a;border-color:#ffffff72;color:#fff}
+.community-author strong,.community-member strong{color:#f5f5f5}
+.community-spoiler,.community-blind-warning{background:#151516;border-color:#ffffff40}
+.community-comment{border-color:#ffffff1e}
+.community-thread{border-color:#ffffff25}
+.community-panel button{transition:transform 160ms cubic-bezier(.2,.75,.25,1),opacity 160ms ease}
+@media(prefers-reduced-motion:reduce){.community-panel button{transition:none}}
