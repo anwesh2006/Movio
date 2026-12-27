@@ -113,3 +113,26 @@ test('new read uses normalized RPC; fallback only for missing PostgREST function
   assert.equal(f.calls.slice(start).some(c=>c[1].includes('/movio_libraries?')),false);
  }
 });
+test('stable persistent session adapter leaves PKCE and pending draft data tab-local',async()=>{
+ const {splitAuthStorage}=await import('../public/account.mjs');const p=mem(),a=mem(),b=mem(),key='project-session';
+ const first=splitAuthStorage(p,a,key),second=splitAuthStorage(p,b,key);
+ first.setItem(key,'session');first.setItem(key+'-code-verifier','verifier');first.setItem(key+'-flow-test-code-verifier','flow-verifier');
+ assert.equal(second.getItem(key),'session');assert.equal(second.getItem(key+'-code-verifier'),null);
+ assert.equal(p.getItem(key+'-flow-test-code-verifier'),null);assert.equal(a.getItem(key+'-flow-test-code-verifier'),'flow-verifier');
+ second.removeItem(key);assert.equal(first.getItem(key),null);
+});
+test('legacy same-tab session migrates once and cannot be restored after explicit logout',async()=>{
+ const prefix='movio.auth.abcdefghijklmnopqrst.',p=mem(),a=mem(),b=mem();
+ const fake={access_token:'fixture-access',refresh_token:'fixture-refresh',expires_at:9999999999,user:{id:userA.id},password:'not-a-real-password'};
+ a.setItem(prefix+'tab','oldA');a.setItem(prefix+'oldA',JSON.stringify(fake));a.setItem(prefix+'oldA-code-verifier','fixture-verifier');a.setItem(prefix+'started','1');
+ const f=fakeServer(),create=async(tab)=>{
+ const m=new AccountSync({loadGuest:initialState,applyState(){},storage:tab,authStorage:p,fetcher:f.fetcher,locationObj:{href:'https://movio.example/'},historyObj:{},confirmAction:()=>true,
+ authFactory:(c,store,k)=>({getSession:async()=>({data:{session:JSON.parse(store.getItem(k)||'null')}}),getUser:async()=>({data:{user:userA}}),onAuthStateChange(){},signOut:async()=>{store.removeItem(k);return {}}})});
+ await m.setup(conf);return m;
+ };
+ const m=await create(a);assert.equal(JSON.parse(p.getItem(prefix+'session-v2')).user.id,userA.id);assert.equal(JSON.parse(p.getItem(prefix+'session-v2')).password,undefined);
+ assert.equal(a.getItem(prefix+'oldA'),null);assert.equal(a.getItem(prefix+'session-v2-code-verifier'),'fixture-verifier');assert.equal(p.getItem(prefix+'session-v2-code-verifier'),null);
+ await m.logout();assert.equal(p.getItem(prefix+'session-v2'),null);
+ b.setItem(prefix+'tab','oldB');b.setItem(prefix+'oldB',JSON.stringify(fake));const n=await create(b);
+ assert.equal(n.accountMode,false);assert.equal(p.getItem(prefix+'session-v2'),null);assert.equal(b.getItem(prefix+'oldB'),null);
+});

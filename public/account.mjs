@@ -71,9 +71,45 @@ function libraryContent(s){
  const p={...s.profile},base={...initialState().profile};delete p.name;delete p.avatar;delete base.name;delete base.avatar;
  return !!(Object.keys(s.library||{}).length||s.imports?.length||!same(p,base));
 }
+// Supabase's session must outlive a tab. Only the SDK's authenticated session
+// and optional user key are persistent; email-confirmation PKCE and library
+// proposals remain tab-scoped. Passwords never pass through this adapter.
+export function splitAuthStorage(persistent,tab,key){
+ const target=k=>k===key||k===key+'-user'?persistent:tab;
+ return {getItem:k=>target(k).getItem(k),setItem:(k,v)=>target(k).setItem(k,v),removeItem:k=>target(k).removeItem(k)};
+}
+function usableStorage(store){
+ if(!store)return false;
+ try{const probe='movio.auth.storage-probe';store.setItem(probe,'1');store.removeItem(probe);return true;}catch{return false;}
+}
+function storedSession(raw){
+ try{const v=JSON.parse(raw||'null');return v&&typeof v.access_token==='string'&&v.access_token&&typeof v.refresh_token==='string'&&v.refresh_token&&Number.isFinite(v.expires_at)&&uuid(v.user?.id)?v:null;}
+ catch{return null;}
+}
+function migrateLegacySession(persistent,tab,prefix,key,legacyKey){
+ const marker=prefix+'session-v2-migrated';
+ // Once per origin/project. The marker prevents an old tab from resurrecting
+ // the pre-upgrade session after the user explicitly signed out.
+ if(!persistent.getItem(marker)){
+  if(!persistent.getItem(key)){
+   const v=storedSession(tab.getItem(legacyKey));
+   if(v)persistent.setItem(key,JSON.stringify({access_token:v.access_token,refresh_token:v.refresh_token,expires_at:v.expires_at,
+      expires_in:Number.isFinite(v.expires_in)?v.expires_in:0,token_type:'bearer',user:{id:v.user.id}}));
+  }
+  persistent.setItem(marker,'1');
+ }
+ // An email confirmation already underway keeps its verifier in its original
+ // tab. Do not put the verifier in persistent storage or reuse it in another tab.
+ const oldVerifier=tab.getItem(legacyKey+'-code-verifier');
+ if(oldVerifier&&tab.getItem(prefix+'started')&&!tab.getItem(key+'-code-verifier'))tab.setItem(key+'-code-verifier',oldVerifier);
+ for(const k of [legacyKey,legacyKey+'-user',legacyKey+'-code-verifier'])tab.removeItem(k);
+}
+function terminalAuthError(err){
+ return !!err&&([400,401,403,422].includes(err.status)||['refresh_token_not_found','refresh_token_already_used','session_not_found','bad_jwt'].includes(err.code)||err.name==='AuthSessionMissingError');
+}
 export class AccountSync {
- constructor({loadGuest,applyState,onStatus=()=>{},fetcher=(...args)=>globalThis.fetch(...args),storage,now=stamp,authFactory,confirmAction,locationObj,historyObj}){
-  Object.assign(this,{loadGuest,applyState,onStatus,fetcher,storage,now,authFactory,confirmAction,locationObj,historyObj});
+ constructor({loadGuest,applyState,onStatus=()=>{},fetcher=(...args)=>globalThis.fetch(...args),storage,authStorage,now=stamp,authFactory,confirmAction,locationObj,historyObj}){
+  Object.assign(this,{loadGuest,applyState,onStatus,fetcher,storage,authStorage,now,authFactory,confirmAction,locationObj,historyObj});
   this.enabled=false;this.phase='guest';this.authBusy=false;this.authMode='signin';this.emailInput='';this.nameInput='';this.avatarInput='';this.account=null;this.rev=0;this.dirty=false;this.seq=0;this.epoch=0;this.busy=false;this.message='';this.doc=null;
  }
  emit(){this.onStatus();}
@@ -90,11 +126,23 @@ export class AccountSync {
   }
   const prefix='movio.auth.'+new URL(c.url).hostname.split('.')[0]+'.';
   this.prefix=prefix;
-  // Auth and PKCE verifier share a single tab, not the guest localStorage key.
   let tab=this.storage.getItem(prefix+'tab');
   if(!tab){tab=crypto.randomUUID();this.storage.setItem(prefix+'tab',tab);}
+  const key=prefix+'session-v2';this.sessionKey=key;
+  let durable=this.authStorage;
+  if(!durable&&typeof window!=='undefined'){try{durable=window.localStorage;}catch{/* browser disabled storage */}}
+  if(!durable&&typeof window==='undefined')durable=this.storage;
+  this.persistentSession=usableStorage(durable);
+  let persistent=this.persistentSession?durable:this.storage;
+  try{migrateLegacySession(persistent,this.storage,prefix,key,prefix+tab);}
+  catch(err){
+   // A quota or storage restriction must not strand a previously valid tab session.
+   if(persistent===this.storage)throw err;
+   this.persistentSession=false;persistent=this.storage;migrateLegacySession(persistent,this.storage,prefix,key,prefix+tab);
+  }
+  this.authStorage=persistent;
   const factory=this.authFactory||(await import('./auth-client.mjs')).createAuth;
-  this.auth=factory(c,this.storage,prefix+tab);this.enabled=true;
+  this.auth=factory(c,splitAuthStorage(persistent,this.storage,key),key);this.enabled=true;
   const url=new URL(this.loc.href),code=url.searchParams.get('code'),fragment=new URLSearchParams(url.hash.slice(1));
   const authFragment=['error','error_description','access_token','refresh_token'].some(k=>fragment.has(k));
   const failed=authFragment||url.searchParams.has('error')||url.searchParams.has('error_description');
@@ -106,12 +154,20 @@ export class AccountSync {
    if(failed||!started||this.now()<started||this.now()-started>24*60*60*1000){this.message='If you just confirmed your email, sign in with your password. This tab cannot complete the confirmation automatically.';}
    else {const {error:err}=await this.auth.exchangeCodeForSession(code);if(err)this.message='Confirmation could not be completed in this tab. If you have verified your email, sign in with your password.';}
   }
-  await this.resume();
+  const reconcile=()=>{clearTimeout(this.authReconcileTimer);this.authReconcileTimer=setTimeout(()=>this.resume().catch(()=>{}),0);};
   this.auth.onAuthStateChange((event)=>{
-   // Do not call the SDK inside its authentication lock or trust broadcast payloads.
-   if(event==='SIGNED_OUT'||event==='SIGNED_IN')setTimeout(()=>this.resume().catch(()=>{}),0);
+   // The SDK coordinates refresh and broadcasts on the shared storage key.
+   // Do not trust the broadcast user payload or call the SDK inside its callback.
+   if(['SIGNED_OUT','SIGNED_IN','TOKEN_REFRESHED','USER_UPDATED'].includes(event))reconcile();
   });
-  this.emit();
+  if(typeof window!=='undefined'){
+   // Also reconcile if another tab cleared/rotated the session but BroadcastChannel
+   // was unavailable, and retry a transient failure when the network returns.
+   window.addEventListener('storage',e=>{if(e.storageArea===persistent&&(e.key===key||e.key===null))reconcile();});
+   window.addEventListener('online',reconcile);
+   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')reconcile();});
+  }
+  await this.resume();this.emit();
  }
  setAuthMode(mode){
   if(this.authBusy||this.account||this.canonicalMismatch)return;
@@ -147,8 +203,14 @@ export class AccountSync {
   const run=(this.resumeRun||0)+1;this.resumeRun=run;
   const {data:{session},error:err}=await this.auth.getSession();
   if(this.resumeRun!==run)return;
-  if(err){this.message='Could not check your account session.';this.emit();return;}
+  if(err){
+   if(terminalAuthError(err)&&this.account)this.toGuest();
+   this.message=terminalAuthError(err)?'Your session expired. Please sign in again.':'Could not check your account session. Try again when connected.';this.emit();return;
+  }
   if(!session){if(this.account)this.toGuest();return;}
+  // Another tab may sign in to a different account: remove this tab’s old
+  // visible library immediately, before waiting for server verification.
+  if(this.account&&this.account.id!==session.user?.id)this.toGuest();
   if(this.account?.id===session.user?.id&&this.accountMode)return;
   // Supabase Auth /user verifies the token. RLS remains the actual authorization boundary.
   const verified=await this.auth.getUser(session.access_token);
@@ -275,10 +337,13 @@ export class AccountSync {
  async logout(){
   if(!this.account||this.busy)return;
   if(this.dirty&&!this.confirmAction('Sign out and discard unsynced edits from this tab? Cancel and export them first to keep a copy.'))return;
-  const e=this.epoch,u=this.account.id;this.busy=true;clearTimeout(this.timer);this.emit();
+  const e=this.epoch,u=this.account.id,draftKey=this.key();this.busy=true;clearTimeout(this.timer);this.emit();
   try{
    const result=await this.auth.signOut({scope:'local'});if(result.error)throw result.error;
-   if(this.isLive(e,u)){this.clearDraft();this.toGuest();}
+   // Official signOut removes the persisted session and broadcasts to every
+   // tab sharing it. Only discard the explicitly signed-out account's draft.
+   try{this.storage.removeItem(draftKey);}catch{/* remote library unaffected */}
+   if(this.isLive(e,u))this.toGuest();
   }catch{if(this.isLive(e,u)){this.message='Sign-out could not finish. Please try again.';}}
   finally{if(this.isLive(e,u)){this.busy=false;this.emit();}}
  }
@@ -294,8 +359,10 @@ export function mountAccount(el,m,{screen=false}={}){
  const signed=!!m.account,disabled=m.busy||m.authBusy,register=m.authMode==='signup',checkInbox=m.authMode==='confirm';
  const statuses={synced:'Up to date',pending:'Changes queued',saving:'Saving…',conflict:'Sync paused: conflicting edits',loading:'Loading account…',error:'Sync unavailable'};
  const disabledAttr=disabled||m.canonicalMismatch?' disabled':'';
+ const persistenceNotice=m.persistentSession===false?'<p class="footnote" role="status">This browser blocks persistent sign-in. You may need to sign in again when you close it.</p>':'';
+
  if(!signed&&!screen){
-  el.innerHTML='<section class="panel privacy auth-entry"><h3>Sync across devices</h3><p class="muted">Keep a private movie library across your devices. Guest data is never uploaded automatically.</p><button type="button" class="primary full" data-action="auth-screen"'+disabledAttr+'>Sign in or create an account</button>'+(m.message?'<p role="status">'+h(m.message)+'</p>':'')+'</section>';return;
+  el.innerHTML='<section class="panel privacy auth-entry"><h3>Sync across devices</h3><p class="muted">Keep a private movie library across your devices. Guest data is never uploaded automatically.</p><button type="button" class="primary full" data-action="auth-screen"'+disabledAttr+'>Sign in or create an account</button>'+persistenceNotice+(m.message?'<p role="status">'+h(m.message)+'</p>':'')+'</section>';return;
  }
  if(!signed){
   const email='<label>Email<input id="account-email" name="email" type="email" autocomplete="username" autocapitalize="none" maxlength="254" required value="'+h(m.emailInput||'')+'"'+disabledAttr+'></label>';
@@ -310,12 +377,12 @@ export function mountAccount(el,m,{screen=false}={}){
    (!register?'<button type="submit" name="auth" value="resend" class="text-button" formnovalidate'+disabledAttr+'>Resend confirmation email</button>':'')+'</form>';
   const confirmForm='<form id="movio-auth-form" class="stack auth-form" method="post">'+email+'<button type="submit" name="auth" value="resend" class="secondary full"'+disabledAttr+'>Resend confirmation email</button>'+btn('Sign in after confirming','mode-signin',disabled||m.canonicalMismatch)+'</form>';
   el.innerHTML='<section class="auth-screen"><p class="auth-kicker">MOVIO ACCOUNT</p><h2 class="auth-title">'+(checkInbox?'Check your inbox':register?'Create your account':'Welcome back')+'</h2><p class="auth-lead">'+(checkInbox?'Confirm your email first. Then return here and sign in.':register?'Build a film diary that follows you to every screen.':'Sign in to pick up where you left off.')+'</p><div class="auth-card">'+
-   (checkInbox?'<div class="auth-inbox" role="status"><strong>Check your inbox</strong><p>'+h(m.message||'Open the confirmation link from Supabase, then sign in with your email and password.')+'</p></div>'+confirmForm:form+(m.message?'<p class="auth-inbox" role="status">'+h(m.message)+'</p>':''))+'</div><p class="footnote">Your guest library stays on this device until you explicitly copy it to your account.</p></section>';return;
+   (checkInbox?'<div class="auth-inbox" role="status"><strong>Check your inbox</strong><p>'+h(m.message||'Open the confirmation link from Supabase, then sign in with your email and password.')+'</p></div>'+confirmForm:form+(m.message?'<p class="auth-inbox" role="status">'+h(m.message)+'</p>':''))+'</div>'+persistenceNotice+'<p class="footnote">Your guest library stays on this device until you explicitly copy it to your account.</p></section>';return;
  }
  el.innerHTML='<section class="panel privacy"><h3>Your account</h3><p class="muted">'+h(m.account.email||'Signed in')+' · '+h(statuses[m.phase]||'')+'</p><div class="stack">'+
  (m.phase==='conflict'?btn('Use cloud copy','cloud',disabled)+btn('Use this tab’s copy','tab',disabled):m.phase==='error'?btn('Retry sync','retry',disabled):m.accountMode?btn('Refresh from cloud','refresh',disabled||m.dirty):'')+
  (m.canCopyGuest()?btn('Copy guest library to empty account','guest',disabled):'')+btn('Sign out','logout',disabled)+
- '</div>'+(m.message?'<p role="status">'+h(m.message)+'</p>':'')+'</section>';
+ '</div>'+persistenceNotice+(m.message?'<p role="status">'+h(m.message)+'</p>':'')+'</section>';
 }
 export async function accountAction(m,a){
  if(a==='mode-signup'||a==='mode-signin')return m.setAuthMode(a.slice(5));
