@@ -79,7 +79,8 @@ export async function getCommunitySummary(film,accounts,{signal}={}){
  }catch{return {available:false,ratingAverage:null,ratingCount:null,commentCount:null,ownRating:null};}
 }
 const mounts=new WeakMap();
-const action=(label,name,id='',disable=false,cls='secondary')=>'<button type="button" class="'+cls+'" data-community-action="'+name+'"'+(id!==''?' data-comment-id="'+id+'"':'')+(disable?' disabled':'')+'>'+label+'</button>';
+const action=(label,name,id='',disable=false,cls='secondary',pressed)=>'<button type="button" class="'+cls+'" data-community-action="'+name+'"'+(id!==''?' data-comment-id="'+id+'"':'')+(disable?' disabled':'')+(typeof pressed==='boolean'?' aria-pressed="'+pressed+'"':'')+'>'+label+'</button>';
+const heart='<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M20.8 4.9a5.4 5.4 0 0 0-7.6 0L12 6.1l-1.2-1.2a5.4 5.4 0 0 0-7.6 7.6l1.2 1.2L12 21l7.6-7.3 1.2-1.2a5.4 5.4 0 0 0 0-7.6Z"/></svg>';
 const nowDate=raw=>{const d=new Date(raw);return Number.isFinite(d.getTime())?d.toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'}):'';};
 const blankPage=()=>({rows:[],loaded:false,loading:false,error:false,more:false});
 const atMost=arr=>Array.from(new Map(arr.map(r=>[r.id,r])).values()).slice(0,200);
@@ -146,7 +147,7 @@ export function mountCommunity(host,{film,accounts,onClose,onSignIn,mode='all',b
   const concealed=row.spoiler&&!state.showSpoilers.has(row.id);
   const editing=state.editing?.id===row.id,replying=state.reply?.parent===row.id,reporting=state.reporting===row.id;
   const body=concealed?'<div class="community-spoiler"><strong>Spoiler hidden</strong>'+action('Reveal spoiler','reveal',row.id)+'</div>':'<p class="community-body">'+esc(row.body)+'</p>'+(row.spoiler?action('Hide spoiler','hide-spoiler',row.id,false,'text-button'):'');
-  const controls='<div class="community-row-actions">'+(member?action((row.liked?'Liked':'Like')+' · '+row.like_count,'like',row.id,state.busy,'community-like'+(row.liked?' selected':'')):'<span class="community-muted">'+row.like_count+' like'+(row.like_count!==1?'s':'')+'</span>')+
+  const controls='<div class="community-row-actions">'+(member?action(heart+'<span>'+(row.liked?'Liked':'Like')+' · '+row.like_count+'</span>','like',row.id,state.busy,'community-like'+(row.liked?' selected':''),row.liked):'<span class="community-muted">'+row.like_count+' like'+(row.like_count!==1?'s':'')+'</span>')+
    (!isReply&&member?action('Reply','reply',row.id,state.busy,'text-button'):'')+
    (row.mine?action('Edit','edit',row.id,state.busy,'text-button')+action('Delete','delete',row.id,state.busy,'text-button'):row.reported?'<span class="community-muted">Reported</span>':member?action('Report','report',row.id,state.busy,'text-button'):'')+'</div>';
   const editForm=editing?compose('edit',state.editing,disabled,'Edit comment',row.id):'';

@@ -75,3 +75,20 @@
 .community-thread{border-color:#ffffff25}
 .community-panel button{transition:transform 160ms cubic-bezier(.2,.75,.25,1),opacity 160ms ease}
 @media(prefers-reduced-motion:reduce){.community-panel button{transition:none}}
+
+/* Community actions: calm gold navigation, coral heart feedback, jade success.
+   Icons and pressed labels make these states legible without hue perception. */
+.community-kicker{color:var(--gold-light)}
+.community-stat:first-child strong{color:var(--gold-light)}
+.community-stat:nth-child(2) strong{color:var(--community-blue)}
+.community-tab.selected{background:var(--gold-surface);border-color:var(--gold-border);color:var(--gold-light)}
+.community-av:has(input:checked){background:var(--gold-surface);border-color:var(--gold-border)}
+.community-like{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid #704941;background:#211817;color:#f5d4cf;font-weight:650;min-width:82px;min-height:44px;padding:6px 9px}
+.community-like svg{color:var(--like-light);flex-shrink:0}
+.community-like.selected,.community-like[aria-pressed=true]{background:var(--like-surface);border-color:var(--like-border);color:var(--like-light);font-weight:750}
+.community-like[aria-pressed=true] svg{fill:var(--like-light)}
+.community-notice{background:var(--saved-surface);border-color:var(--saved-border);color:var(--saved-light)}
+.community-notice.error{background:var(--error-surface);border-color:var(--error-border);color:var(--error-light)}
+[data-community-action=delete],[data-community-action=opt-out],[data-community-action=remove-rating]{color:var(--error-light)}
+.community-blind-warning,.community-spoiler{background:#241e14;border-color:#8b6933}
+.community-blind-warning strong,.community-spoiler strong{color:var(--gold-light)}

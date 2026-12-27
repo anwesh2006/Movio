@@ -137,8 +137,15 @@ with tempfile.TemporaryDirectory() as temp:
    edit=own.locator('[data-community-form=edit]');edit.locator('[name=body]').fill('Edited comment');edit.locator('[name=spoiler]').uncheck();edit.locator('button[type=submit]').click()
    expect(own.get_by_text('Edited comment',exact=True)).to_be_visible()
    other=pg.locator('[data-comment="1"]')
-   other.get_by_role('button',name='Like · 0',exact=True).click()
-   expect(other.get_by_role('button',name='Liked · 1',exact=True)).to_be_visible()
+   unliked=other.get_by_role('button',name='Like · 0',exact=True);expect(unliked).to_have_attribute('aria-pressed','false')
+   assert unliked.locator('svg').count()==1
+   unliked_bg=unliked.evaluate('e=>getComputedStyle(e).backgroundColor');assert unliked.locator('svg').evaluate('e=>getComputedStyle(e).fill')=='none'
+   unliked.click()
+   liked=other.get_by_role('button',name='Liked · 1',exact=True);expect(liked).to_be_visible();expect(liked).to_have_attribute('aria-pressed','true')
+   assert liked.evaluate('e=>getComputedStyle(e).backgroundColor')!=unliked_bg
+   assert liked.locator('svg').evaluate('e=>getComputedStyle(e).fill')!='none'
+   if os.environ.get('MOVIO_COLOR_SCREENSHOTS'):
+    liked.scroll_into_view_if_needed();other.screenshot(path=os.path.join(os.environ['MOVIO_COLOR_SCREENSHOTS'],'community-liked.png'))
    other.get_by_role('button',name='Report',exact=True).click()
    other.locator('[data-community-form=report] [name=reason]').select_option('spoiler');other.get_by_role('button',name='Submit report').click()
    expect(other.get_by_text('Reported',exact=True)).to_be_visible()
